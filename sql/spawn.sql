@@ -298,8 +298,9 @@ BEGIN
       ELSE
       BEGIN
         UPDATE game g SET g.total_monsters = g.total_monsters + 1 WHERE g.id = 1;
+        -- (monster_boss sets no FL_MONSTER: a missile meets its box as it is, not 15 wider, as a monster's)
         IF (mname = 'boss') THEN
-          UPDATE ents e SET e.model_id = NULL, e.solid = 0, e.takedamage = 0, e.movetype = 0, e.st = 'asleep', e.nextthink = NULL,
+          UPDATE ents e SET e.model_id = NULL, e.solid = 0, e.flags = 0, e.takedamage = 0, e.movetype = 0, e.st = 'asleep', e.nextthink = NULL,
                  e.minx = -128, e.miny = -128, e.minz = -24, e.maxx = 128, e.maxy = 128, e.maxz = 256 WHERE e.id = :eid;
         ELSE IF (BIN_AND(mflags, 3) = 0) THEN
         BEGIN
