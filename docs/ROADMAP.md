@@ -633,6 +633,19 @@ to the same behaviour, with a test of its own:
     the one in hand was the best (`ammo_touch`), not from the axe. Of 42 armed seeds over E1M1 and E1M3 to E1M8
     (1000 tics each), 37 hold to the end; the five that part do so on `ogre_smash12`. Not yet compared: the level's monsters fighting each
     other at length, and the thunderbolt under water.
+  - **God mode** (`GOD=1` in the sweeps, `g` in `WALKS`: `host_cmd('god')` in both games), armed, 2000 tics: the
+    player lives through the whole level, so the walks reach its far end. It found: the **thunderbolt** sets
+    `attack_finished` in its think, and its **discharge** in water takes every cell (`35 * cells` of damage, then 0),
+    before the punch; `W_FireLightning` starts the beam at the origin 16 up, and `LightningDamage` offsets its two side
+    traces by its own vector; a **weapon's push** comes from the client's think, before the move; a
+    **`trigger_monsterjump`** uses its `movedir`; the **Ring of Shadows** plays its idle sound 1 to 4 s apart
+    (`CheckPowerups`, a random number each time); **keys and powerups** are taken away at a level change; **Chthon**
+    has no `FL_MONSTER`; a **teleport** spawns `spawn_tdeath`'s edict (0.2 s) and sets `force_retouch` to 2, so the
+    next frame relinks every edict with its touches; a **key door**'s trigger field is never made, unlocked or not;
+    a **monster's death** fires its targets (`monster_death_use`) before `th_die`, and takes away `FL_FLY` and
+    `FL_SWIM`; a **trigger_relay** stays after it fires (the PSQL game had removed it as a `trigger_once`); a
+    **pickup of ammo** ends a nailgun's cycle (`W_SetCurrentAmmo`'s `player_run`); and the player's velocity is held to
+    `sv_maxvelocity` (2000) at the end of `PlayerPreThink`.
   Left: **`ogre_smash12`** calls `ai_charge()` with no argument, so its step is whatever the last call left in
   `OFS_PARM0`; the PSQL game cannot know it without QuakeC's globals (E1M2's seeds 2, 3, 4, 7, 8, 10 and 12,
   where the ogres smash often, E1M3's 9 and 12, E1M6's 8 and 12). Logged in QuakeC mode, it was 2, 3 or 5 in those

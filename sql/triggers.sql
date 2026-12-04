@@ -43,7 +43,8 @@ BEGIN
       SELECT e.mv_state FROM ents e WHERE e.id = :t INTO st;
       IF (st = 1) THEN BEGIN UPDATE ents e SET e.mv_state = 2 WHERE e.id = :t; EXECUTE PROCEDURE train_next(t); END
     END
-    ELSE IF (tcls IN ('trigger_relay', 'trigger_once', 'trigger_multiple', 'trigger_secret')) THEN
+    ELSE IF (tcls = 'trigger_relay') THEN EXECUTE PROCEDURE use_targets(t, activator);   -- relay_use: kept, fired each time
+    ELSE IF (tcls IN ('trigger_once', 'trigger_multiple', 'trigger_secret')) THEN
       EXECUTE PROCEDURE trigger_fire(t, activator);
     ELSE IF (tcls = 'trigger_counter') THEN EXECUTE PROCEDURE counter_use(t, activator);
     ELSE IF (tcls = 'trigger_teleport') THEN

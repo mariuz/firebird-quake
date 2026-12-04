@@ -22,6 +22,9 @@ CREATE OR ALTER PROCEDURE bound_ammo
 AS
 BEGIN
   UPDATE player p SET p.shells = MINVALUE(p.shells, 100), p.nails = MINVALUE(p.nails, 200), p.rockets = MINVALUE(p.rockets, 100), p.cells = MINVALUE(p.cells, 100) WHERE p.id = 1;
+  -- (each pickup that takes ammo ends in W_SetCurrentAmmo, whose player_run puts the view weapon at rest: a nailgun's
+  -- or the thunderbolt's cycle stops there, its next shot waits for a press once attack_finished is past)
+  UPDATE player p SET p.weaponframe = 0 WHERE p.id = 1 AND p.weaponframe <> 0;
 END^
 
 CREATE OR ALTER PROCEDURE item_touch (item INTEGER, other INTEGER)
