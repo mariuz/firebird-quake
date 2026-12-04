@@ -264,7 +264,8 @@ BEGIN
     IF (ce < 1) THEN BEGIN UPDATE player p SET p.weapon = best_weapon(), p.weaponframe = 0 WHERE p.id = 1; EXIT; END
     SELECT p.weapon_sound FROM player p WHERE p.id = 1 INTO lefty;
     IF (COALESCE(lefty, 0) = 0) THEN EXECUTE PROCEDURE snd(pe, 1, 'weapons/lstart.wav', 1, 1);
-    UPDATE player p SET p.attack_finished = :qt + 0.2e0, p.cells = p.cells - 1, p.weapon_sound = 1, p.punchangle = -2 WHERE p.id = 1;
+    -- (player_light1 and 2 leave attack_finished 0.2 s on; the press itself, W_Attack, sets 0.1 after player_light1)
+    UPDATE player p SET p.attack_finished = :qt + IIF(:btn = 2, 0.2e0, 0.1e0), p.cells = p.cells - 1, p.weapon_sound = 1, p.punchangle = -2 WHERE p.id = 1;
     IF (wl > 1) THEN                                                     -- discharge!
     BEGIN
       EXECUTE PROCEDURE snd(pe, 1, 'weapons/lhit.wav', 1, 1);
