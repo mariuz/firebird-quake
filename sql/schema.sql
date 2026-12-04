@@ -37,6 +37,7 @@ CREATE TABLE game (
   registered     SMALLINT DEFAULT 0 NOT NULL,           -- pak1 present: all four episodes
   gravity        DOUBLE PRECISION DEFAULT 800 NOT NULL, -- sv_gravity: 100 on Ziggurat Vertigo
   finale         SMALLINT DEFAULT 0 NOT NULL,           -- Shub-Niggurath is dead
+  force_retouch  SMALLINT DEFAULT 0 NOT NULL,           -- QuakeC's global: a teleport's spawn_tdeath sets 2, each frame takes one off
   qc_mode        SMALLINT DEFAULT 0 NOT NULL,           -- 1: the QuakeC VM owns ents (sql/qcvm.sql, qc_enter)
   -- what progs.dat tells the client (QuakeC mode): svc_intermission (1, the stats) or svc_finale
   -- (2, its text), the time the level was completed, and svc_cdtrack's track (-1: the map's own)

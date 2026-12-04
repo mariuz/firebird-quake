@@ -184,7 +184,10 @@ BEGIN
   EXECUTE PROCEDURE spawn_tfog((SELECT e.x FROM ents e WHERE e.id = :other), (SELECT e.y FROM ents e WHERE e.id = :other),
     (SELECT e.z FROM ents e WHERE e.id = :other));
   EXECUTE PROCEDURE spawn_tfog(dx + 32 * COS(dyaw * 0.0174532925e0), dy + 32 * SIN(dyaw * 0.0174532925e0), dz + 27);
-  -- telefrag anything at the destination
+  -- telefrag anything at the destination (spawn_tdeath's trigger: an edict of its own, removed 0.2 s on; it sets
+  -- force_retouch, so the next frame every edict touches what it stands in)
+  EXECUTE PROCEDURE ed_ghost(0.2e0);
+  UPDATE game g SET g.force_retouch = 2 WHERE g.id = 1;
   FOR SELECT e.id FROM ents e JOIN ents o ON o.id = :other
        WHERE e.id <> :other AND e.takedamage > 0 AND e.health > 0
          AND e.x + e.maxx >= :dx + o.minx AND e.x + e.minx <= :dx + o.maxx

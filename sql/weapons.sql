@@ -408,7 +408,8 @@ BEGIN
        INTO tid
   DO
   BEGIN
-    SELECT e.mv_state, e.targetname, e.items, e.max_health FROM ents e WHERE e.id = :tid INTO tst, tn, titems, thp;
+    -- (a key door has none, unlocked too: LinkDoors looked at its items when the level began, from the key's spawnflags)
+    SELECT e.mv_state, e.targetname, IIF(BIN_AND(e.spawnflags, 24) <> 0, 1, e.items), e.max_health FROM ents e WHERE e.id = :tid INTO tst, tn, titems, thp;
     IF ((tn IS NULL OR tn = '') AND titems = 0 AND thp = 0 AND tst IN (1, 3)) THEN EXECUTE PROCEDURE door_fire(tid, pe);
     ELSE IF ((tn IS NULL OR tn = '') AND titems = 0 AND thp = 0 AND tst = 0) THEN
       UPDATE ents e SET e.nextthink = e.ltime + e.wait_ WHERE COALESCE(e.linked_id, e.id) = :tid AND e.think = 'door_go_down';
@@ -506,7 +507,8 @@ BEGIN
        INTO tid
   DO
   BEGIN
-    SELECT e.mv_state, e.targetname, e.items, e.max_health FROM ents e WHERE e.id = :tid INTO tst, tn, titems, thp;
+    -- (a key door has none, unlocked too: LinkDoors looked at its items when the level began, from the key's spawnflags)
+    SELECT e.mv_state, e.targetname, IIF(BIN_AND(e.spawnflags, 24) <> 0, 1, e.items), e.max_health FROM ents e WHERE e.id = :tid INTO tst, tn, titems, thp;
     -- (a field only round a door with no targetname, health or items: LinkDoors makes none for the others)
     IF ((tn IS NULL OR tn = '') AND titems = 0 AND thp = 0) THEN EXECUTE PROCEDURE touch_clock;
     IF ((tn IS NULL OR tn = '') AND titems = 0 AND thp = 0 AND tst IN (1, 3)) THEN EXECUTE PROCEDURE door_fire(tid, eid);

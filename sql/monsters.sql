@@ -1893,7 +1893,7 @@ DECLARE flags INTEGER; DECLARE cls VARCHAR(40); DECLARE wl SMALLINT; DECLARE wt 
 DECLARE px DOUBLE PRECISION; DECLARE py DOUBLE PRECISION; DECLARE pz DOUBLE PRECISION; DECLARE tid INTEGER; DECLARE tcls VARCHAR(40);
 DECLARE tdm INTEGER;
 DECLARE fwx DOUBLE PRECISION; DECLARE fwy DOUBLE PRECISION; DECLARE hitsound SMALLINT; DECLARE ctx INTEGER; DECLARE lag VARCHAR(255);
-DECLARE ke INTEGER; DECLARE ki INTEGER; DECLARE tic INTEGER;
+DECLARE ke INTEGER; DECLARE ki INTEGER; DECLARE tic INTEGER; DECLARE fr INTEGER;
 BEGIN
   t = now_();
   pe = player_ent();
@@ -1917,6 +1917,7 @@ BEGIN
   -- (the pushers among them, SV_Physics_Pusher: those moving or with a think coming; an idle one's ltime runs on after
   -- the loop, or when something sets it moving after its turn has passed: calc_move, by PHYS_KE)
   SELECT g.tic FROM game g WHERE g.id = 1 INTO tic;
+  fr = COALESCE(CAST(RDB$GET_CONTEXT('USER_TRANSACTION', 'RETOUCH') AS INTEGER), 0);
   ke = -1; ki = -1;
   WHILE (1 = 1) DO
   BEGIN
@@ -1929,14 +1930,15 @@ BEGIN
             OR (e.movetype IN (6, 9, 10) AND (BIN_AND(e.flags, 512) = 0 OR e.movetype = 9))
             OR e.movetype = 8))
         OR (e.movetype = 7 AND e.phys_tic IS DISTINCT FROM :tic AND (e.mv_time IS NOT NULL OR (e.think IS NOT NULL AND e.nextthink IS NOT NULL)))
-        OR (:tic = 2 AND BIN_AND(e.flags, 32) <> 0 AND e.health > 0))
+        OR ((:tic = 2 OR :fr > 0) AND BIN_AND(e.flags, 32) <> 0 AND e.health > 0))
      ORDER BY COALESCE(e.edict, 2147483647), e.id INTO eid, ke, mt, flags, think, nt;
     IF (eid IS NULL) THEN LEAVE;
     ki = eid;
     ctx = RDB$SET_CONTEXT('USER_TRANSACTION', 'PHYS_KE', ke);
-    -- (force_retouch, the level's second frame: each edict linked again with its touches in its turn, before its
-    -- physics: a monster standing in a door's trigger field opens the door, which moves this frame if it comes after)
-    IF (tic = 2 AND BIN_AND(flags, 32) <> 0) THEN
+    -- (force_retouch, the level's second frame or the one after a teleport: each edict linked again with its touches in
+    -- its turn, before its physics: a monster standing in a door's trigger field opens the door, which moves this frame
+    -- if it comes after)
+    IF ((tic = 2 OR fr > 0) AND BIN_AND(flags, 32) <> 0) THEN
     BEGIN
       EXECUTE PROCEDURE monster_touch_triggers(eid);
       IF (NOT EXISTS (SELECT 1 FROM ents e WHERE e.id = :eid)) THEN CONTINUE;
@@ -2070,8 +2072,18 @@ BEGIN
     -- (the frame runs on its end's clock, where QuakeC's runs at its start, sv.time, but for the thinks: what is
     -- scheduled for another entity's think counts from QuakeC's time, think_base())
     ctx = RDB$SET_CONTEXT('USER_TRANSACTION', 'CLOCK_LAG', 0.05e0);
+    -- force_retouch as the frame starts (a teleport during it counts from the next): while it lasts, each edict is
+    -- linked again with its touches in its turn, before its physics, the player first
+    ctx = RDB$SET_CONTEXT('USER_TRANSACTION', 'RETOUCH', (SELECT g.force_retouch FROM game g WHERE g.id = 1));
+    IF ((SELECT g.force_retouch FROM game g WHERE g.id = 1) > 0) THEN
+    BEGIN
+      pe = player_ent();
+      EXECUTE PROCEDURE link_ent(pe);
+      EXECUTE PROCEDURE player_touch_triggers(pe, (SELECT g.time_ FROM game g WHERE g.id = 1));
+    END
     EXECUTE PROCEDURE player_think(0.05e0, fwd, side, yaw_d / tics, pitch_d / tics, fire, jump, run, IIF(i = 0, imp, 0));
     EXECUTE PROCEDURE run_physics(0.05e0);
+    UPDATE game g SET g.force_retouch = g.force_retouch - 1 WHERE g.id = 1 AND g.force_retouch <> 0;   -- (whatever it is by now)
     i = i + 1;
   END
   ctx = RDB$SET_CONTEXT('USER_TRANSACTION', 'CLOCK_LAG', NULL);
@@ -2130,7 +2142,7 @@ BEGIN
   UPDATE player p SET p.weapon = best_weapon() WHERE p.id = 1 AND BIN_AND(p.items, p.weapon) = 0;
   EXECUTE PROCEDURE player_current_ammo;
   -- QuakeC's edicts: the world, the client and the four of InitBodyQue before the map's
-  UPDATE game g SET g.num_edicts = 6, g.sv_time = 1, g.enemy_range = 0, g.enemy_vis = 0 WHERE g.id = 1;
+  UPDATE game g SET g.num_edicts = 6, g.force_retouch = 0, g.sv_time = 1, g.enemy_range = 0, g.enemy_vis = 0 WHERE g.id = 1;
   DELETE FROM edict_free;
   EXECUTE PROCEDURE spawn_map_ents(skill);
   -- PutClientInServer's spawn_tdeath: an edict of its own, free again 0.2 s on
