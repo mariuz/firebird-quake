@@ -381,6 +381,7 @@ CREATE TABLE player (
   stepz           DOUBLE PRECISION DEFAULT 0 NOT NULL,
   wj_dx DOUBLE PRECISION DEFAULT 0 NOT NULL, wj_dy DOUBLE PRECISION DEFAULT 0 NOT NULL,   -- CheckWaterJump's movedir: the push into the ledge
   invincible_sound DOUBLE PRECISION DEFAULT 0 NOT NULL,   -- the next time the invulnerability's sound may play
+  invisible_sound DOUBLE PRECISION DEFAULT 0 NOT NULL,    -- the Ring of Shadows' next idle sound (CheckPowerups)
   free_x DOUBLE PRECISION, free_y DOUBLE PRECISION, free_z DOUBLE PRECISION,   -- SV_CheckStuck's oldorigin: the last place a move ended free
   drown_dmg SMALLINT DEFAULT 2 NOT NULL,                  -- WaterMove's self.dmg: the next drowning bite (2, 4 ... 14, then 10)
   rot_time DOUBLE PRECISION,                              -- item_megahealth_rot's next think

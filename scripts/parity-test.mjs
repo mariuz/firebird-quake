@@ -187,6 +187,16 @@ if (slime) {
   await check('into the slime', [...rep(50, {}), ...rep(20, { jump: 1, f: 1 })], (a) => a.HEALTH < 100);
 }
 
+// ── the Ring of Shadows worn for 6 s: CheckPowerups' idle sound every 1 to 4 s (each a random number), then it runs out
+// (QuakeC's clock reads the frame's start, the PSQL game's its end: the same 6 s are 0.05 s apart) ──
+for (const g of [P, Q]) await g.db.query('SELECT msg FROM host_cmd(?, ?, ?)', ['give', 'h', '100']);
+await place(480, -352, 88);
+await P.db.exec('UPDATE player SET items = BIN_OR(items, 524288), invisible_finished = (SELECT time_ FROM game) + 6, invisible_sound = 0');
+await Q.db.exec("EXECUTE PROCEDURE qc_sf(1, qc_fdef('items'), BIN_OR(CAST(qc_f(1, qc_fdef('items')) AS INTEGER), 524288))");
+await Q.db.exec("EXECUTE PROCEDURE qc_sf(1, qc_fdef('invisible_finished'), (SELECT time_ FROM game) + 6 - 0.05)");
+await Q.db.exec("EXECUTE PROCEDURE qc_sf(1, qc_fdef('invisible_sound'), 0)");
+await check('the Ring of Shadows', rep(160, {}), (a) => (a.ITEMS & 524288) === 0);
+
 // ── walking into things: each kind of item, a door, a button, a lift, the teleporter ──
 // a free floor spot `d` units from a point, with a clear walk to it; the player put there and turned to face it
 const approach = async (x, y, z, id = null) => {

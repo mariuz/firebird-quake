@@ -955,9 +955,18 @@ BEGIN
 
   EXECUTE PROCEDURE player_touch_triggers(pe, t);
 
-  -- powerups wearing off
+  -- powerups wearing off (CheckPowerups, alive: the Ring of Shadows first, its idle sound again 1 to 4 s later, a random
+  -- number each time, as long as invisible_finished is set; when it runs out, invisible_finished goes back to 0)
+  IF ((SELECT e.health FROM ents e WHERE e.id = :pe) > 0 AND (SELECT p.invisible_finished FROM player p WHERE p.id = 1) <> 0) THEN
+  BEGIN
+    IF ((SELECT p.invisible_sound FROM player p WHERE p.id = 1) < t) THEN
+    BEGIN
+      EXECUTE PROCEDURE snd(pe, 0, 'items/inv3.wav', 0.5e0, 2);
+      UPDATE player p SET p.invisible_sound = :t + rnd() * 3 + 1 WHERE p.id = 1;
+    END
+    UPDATE player p SET p.items = BIN_AND(p.items, BIN_NOT(524288)), p.invisible_finished = 0 WHERE p.id = 1 AND p.invisible_finished < :t;
+  END
   UPDATE player p SET p.items = BIN_AND(p.items, BIN_NOT(1048576)) WHERE p.id = 1 AND p.invincible_finished < :t AND BIN_AND(p.items, 1048576) <> 0;
-  UPDATE player p SET p.items = BIN_AND(p.items, BIN_NOT(524288)) WHERE p.id = 1 AND p.invisible_finished < :t AND BIN_AND(p.items, 524288) <> 0;
   UPDATE player p SET p.items = BIN_AND(p.items, BIN_NOT(4194304)) WHERE p.id = 1 AND p.super_damage_finished < :t AND BIN_AND(p.items, 4194304) <> 0;
   -- (CheckPowerups: the biosuit keeps the air full, to the frame it runs out in, then it is gone)
   UPDATE player p SET p.air_finished = :t + 12 WHERE p.id = 1 AND p.radsuit_finished > 0;
