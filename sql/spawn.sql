@@ -230,7 +230,12 @@ BEGIN
         -- hurt_touch's dmg: 5 when missing or 0; a fraction (LibreQuake's 0.1) rounds to nothing on integer health
         UPDATE ents e SET e.dmg = IIF(COALESCE(:dmg, 0) = 0, 5, FLOOR(:dmg)) WHERE e.id = :eid;
       ELSE IF (cls = 'trigger_monsterjump') THEN
-        UPDATE ents e SET e.speed = IIF(COALESCE(:spd, 0) = 0, 200, :spd), e.height = IIF(COALESCE(:hgt, 0) = 0, 200, :hgt) WHERE e.id = :eid;
+      BEGIN
+        -- (its movedir from its angle, 0 meaning 360: the way it throws, whatever way the monster faces)
+        EXECUTE PROCEDURE movedir(COALESCE(ang, 0)) RETURNING_VALUES dx, dy, dz;
+        UPDATE ents e SET e.speed = IIF(COALESCE(:spd, 0) = 0, 200, :spd), e.height = IIF(COALESCE(:hgt, 0) = 0, 200, :hgt),
+               e.p1x = :dx, e.p1y = :dy, e.p1z = :dz WHERE e.id = :eid;
+      END
     END
     ELSE IF (cls IN ('info_teleport_destination', 'info_null', 'info_notnull')) THEN
       UPDATE ents e SET e.solid = 0, e.yaw = COALESCE(:ang, 0) WHERE e.id = :eid;

@@ -2017,8 +2017,8 @@ BEGIN
     BEGIN
       IF (tcls = 'trigger_teleport') THEN EXECUTE PROCEDURE teleport_touch(tid, eid);
       ELSE
-        UPDATE ents e SET e.vx = COS(e.yaw * 0.0174532925e0) * (SELECT tr.speed FROM ents tr WHERE tr.id = :tid),
-               e.vy = SIN(e.yaw * 0.0174532925e0) * (SELECT tr.speed FROM ents tr WHERE tr.id = :tid),
+        UPDATE ents e SET e.vx = (SELECT tr.p1x * tr.speed FROM ents tr WHERE tr.id = :tid),
+               e.vy = (SELECT tr.p1y * tr.speed FROM ents tr WHERE tr.id = :tid),
                e.vz = (SELECT tr.height FROM ents tr WHERE tr.id = :tid), e.flags = BIN_AND(e.flags, BIN_NOT(512)) WHERE e.id = :eid;
     END
   END

@@ -91,23 +91,25 @@ AS
 DECLARE f DOUBLE PRECISION; DECLARE hx DOUBLE PRECISION; DECLARE hy DOUBLE PRECISION; DECLARE hz DOUBLE PRECISION;
 DECLARE nx DOUBLE PRECISION; DECLARE ny DOUBLE PRECISION; DECLARE nz DOUBLE PRECISION;
 DECLARE als SMALLINT; DECLARE sts SMALLINT; DECLARE io SMALLINT; DECLARE iw SMALLINT; DECLARE hit INTEGER;
-DECLARE i INTEGER = 0; DECLARE ox DOUBLE PRECISION; DECLARE oy DOUBLE PRECISION; DECLARE dl DOUBLE PRECISION;
-DECLARE h1 INTEGER = 0; DECLARE h2 INTEGER = 0;
+DECLARE i INTEGER = 0; DECLARE o DOUBLE PRECISION; DECLARE e1 INTEGER = 0; DECLARE e2 INTEGER = 0;
 BEGIN
-  dl = vlen(x2 - x1, y2 - y1, 0);
-  IF (dl = 0) THEN dl = 1;
-  ox = (y2 - y1) / dl * 16; oy = -(x2 - x1) / dl * 16;
-  -- three parallel traces: centre, 16 units left and right
+  -- LightningDamage: three traces (monsters too), the beam and two beside it. As id wrote it: f = p2 - p1 with its
+  -- normalize() thrown away, then f_x = -f_y, f_y = f_x (so both -f_y), f_z = 0, times 16: the side traces run
+  -- 16 times the beam's run across y off it, both ways along the diagonal. The beam hits what it meets first; a side
+  -- trace what is neither the beam's nor the other side's (LightningHit: the damage from the attacker)
+  o = -(y2 - y1) * 16;
   WHILE (i < 3) DO
   BEGIN
-    EXECUTE PROCEDURE trace_move(attacker, 0, 0, 0, 0, 0, 0, x1 + ox * (i - 1), y1 + oy * (i - 1), z1, x2 + ox * (i - 1), y2 + oy * (i - 1), z2, 0)
+    EXECUTE PROCEDURE trace_move(attacker, 0, 0, 0, 0, 0, 0, x1 + o * DECODE(i, 0, 0, 1, 1, -1), y1 + o * DECODE(i, 0, 0, 1, 1, -1), z1,
+                                 x2 + o * DECODE(i, 0, 0, 1, 1, -1), y2 + o * DECODE(i, 0, 0, 1, 1, -1), z2, 0)
       RETURNING_VALUES f, hx, hy, hz, nx, ny, nz, als, sts, io, iw, hit;
-    IF (hit > 0 AND hit <> h1 AND hit <> h2 AND EXISTS (SELECT 1 FROM ents e WHERE e.id = :hit AND e.takedamage > 0)) THEN
+    hit = COALESCE(hit, 0);
+    IF ((i = 0 OR (hit <> e1 AND (i = 1 OR hit <> e2))) AND hit > 0 AND EXISTS (SELECT 1 FROM ents e WHERE e.id = :hit AND e.takedamage > 0)) THEN
     BEGIN
       EXECUTE PROCEDURE fx(3, hx, hy, hz, 0, 0, 0, damage);
       EXECUTE PROCEDURE t_damage(hit, attacker, attacker, damage);
-      IF (h1 = 0) THEN h1 = hit; ELSE h2 = hit;
     END
+    IF (i = 0) THEN e1 = hit; ELSE IF (i = 1) THEN e2 = hit;
     i = i + 1;
   END
 END^
@@ -274,10 +276,12 @@ BEGIN
       EXIT;
     END
     EXECUTE PROCEDURE snd(pe, 1, 'weapons/lhit.wav', 1, 1);
-    EXECUTE PROCEDURE trace_move(pe, 0, 0, 0, 0, 0, 0, ex, ey, ez, ex + fx_ * 600, ey + fy * 600, ez + fz * 600, 1)
+    -- W_FireLightning: the beam traced from origin + 16 up, 600 along the view (no monsters), and LightningDamage from
+    -- the origin itself to 4 past where it ended
+    EXECUTE PROCEDURE trace_move(pe, 0, 0, 0, 0, 0, 0, ex, ey, ez - 6, ex + fx_ * 600, ey + fy * 600, ez - 6 + fz * 600, 1)
       RETURNING_VALUES f, hx, hy, hz, nx, ny, nz, als, sts, io, iw, hit;
     EXECUTE PROCEDURE fx(4, ex + rx * 4, ey + ry * 4, ez - 8, hx, hy, hz, pe);
-    EXECUTE PROCEDURE lightning_damage(pe, ex, ey, ez, hx + fx_ * 4, hy + fy * 4, hz + fz * 4, 30);
+    EXECUTE PROCEDURE lightning_damage(pe, ex, ey, ez - (SELECT p.view_ofs FROM player p WHERE p.id = 1), hx + fx_ * 4, hy + fy * 4, hz + fz * 4, 30);
   END
   IF (quad > t) THEN EXECUTE PROCEDURE snd(pe, 3, 'items/damage3.wav', 1, 1);
 END^
@@ -469,8 +473,8 @@ BEGIN
     ELSE IF (tcls = 'trigger_monsterjump') THEN
     BEGIN
       IF (BIN_AND(fl, 35) = 32) THEN
-        UPDATE ents e SET e.vx = COS(e.yaw * 0.0174532925e0) * (SELECT tr.speed FROM ents tr WHERE tr.id = :tid),
-               e.vy = SIN(e.yaw * 0.0174532925e0) * (SELECT tr.speed FROM ents tr WHERE tr.id = :tid),
+        UPDATE ents e SET e.vx = (SELECT tr.p1x * tr.speed FROM ents tr WHERE tr.id = :tid),
+               e.vy = (SELECT tr.p1y * tr.speed FROM ents tr WHERE tr.id = :tid),
                e.vz = IIF(BIN_AND(e.flags, 512) <> 0, (SELECT tr.height FROM ents tr WHERE tr.id = :tid), e.vz),
                e.flags = BIN_AND(e.flags, BIN_NOT(512)) WHERE e.id = :eid;
     END
@@ -925,8 +929,11 @@ BEGIN
   -- the floor and finds it again (without it FL_ONGROUND went off every other frame, halving friction
   -- and dropping jumps)
   EXECUTE PROCEDURE player_check_ammo(t);
-  -- the client's think (SV_RunThink, before the move): the view weapon's frames, the nailguns' next shot
+  -- the client's think (SV_RunThink, before the move): the view weapon's frames, the nailguns' next shot (and what
+  -- they push the player by, a discharge in the water: through the row, so the move takes it)
+  UPDATE ents e SET e.vx = :vx, e.vy = :vy, e.vz = :vz WHERE e.id = :pe;
   EXECUTE PROCEDURE player_weapon_frame(t, dt, fire);
+  SELECT e.vx, e.vy, e.vz FROM ents e WHERE e.id = :pe INTO vx, vy, vz;
   -- SV_CheckWater, then: no gravity waist deep or deeper
   EXECUTE PROCEDURE check_water(pe) RETURNING_VALUES wl, wt;
   IF (wl < 2 AND BIN_AND(flags, 2048) = 0) THEN vz = vz - (SELECT g.gravity FROM game g WHERE g.id = 1) * dt;
