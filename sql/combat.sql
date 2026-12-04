@@ -94,6 +94,15 @@ BEGIN
   END
   IF (BIN_AND(flags, 32) <> 0) THEN
   BEGIN
+    -- monster_death_use (Killed, before th_die): FL_FLY and FL_SWIM off, and a target used, the killer the activator
+    -- (a scrag that opens the way when it dies, a counter that counts the dead)
+    IF (EXISTS (SELECT 1 FROM ents e WHERE e.id = :targ AND e.st NOT IN ('die', 'dead'))) THEN
+    BEGIN
+      UPDATE ents e SET e.flags = BIN_AND(e.flags, BIN_NOT(3)) WHERE e.id = :targ AND BIN_AND(e.flags, 3) <> 0;
+      IF (EXISTS (SELECT 1 FROM ents e WHERE e.id = :targ AND e.target IS NOT NULL AND e.target <> '')) THEN
+        EXECUTE PROCEDURE use_targets(targ, attacker);
+      IF (NOT EXISTS (SELECT 1 FROM ents e WHERE e.id = :targ)) THEN EXIT;
+    END
     EXECUTE PROCEDURE monster_die(targ, attacker);
     EXIT;
   END

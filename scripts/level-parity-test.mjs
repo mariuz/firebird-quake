@@ -13,7 +13,9 @@
 //
 // Then random play (WALKS, map:seed:tics): the player driven by inputs drawn from a seed (an action held 10 to 29 tics:
 // forward or back, a strafe, a turn of up to 8 degrees a tic, the fire button and jumps pressed at random), wandering,
-// shooting, picking things up, opening doors and waking what it meets, compared as a fight is.
+// shooting, picking things up, opening doors and waking what it meets, compared as a fight is. A fourth field of flags:
+// g, god mode in both games from the start; a, armed (impulse 9 in the first tic, then with a new action, three times
+// in ten, a weapon impulse 1 to 8 drawn), so nails, grenades, rockets and the thunderbolt are in play.
 //
 // A run that parts in a tic where an ogre's ogre_smash12 ran (or the two before) passes with a note: that frame calls
 // ai_charge() with no argument, so QuakeC steps by whatever an earlier call left behind (ROADMAP: the known gap).
@@ -34,7 +36,7 @@ const pakPath = process.env.PAK ?? path.join(root, 'public/pak/pak0.pak');
 const TICS = +(process.env.TICS ?? 300);
 const MAPS = (process.env.MAPS ?? 'e1m1,e1m2,e1m3,e1m4,e1m5,e1m6,e1m7,e1m8').split(',').filter(Boolean);
 const FIGHTS = (process.env.FIGHTS ?? 'e1m1,e1m2,e1m3,e1m4,e1m5,e1m6').split(',').filter(Boolean);
-const WALKS = (process.env.WALKS ?? 'e1m1:2:1000,e1m2:6:600,e1m3:1:600,e1m4:1:600,e1m5:1:600,e1m6:1:600,e1m7:5:600,e1m8:1:600').split(',').filter(Boolean);
+const WALKS = (process.env.WALKS ?? 'e1m1:2:1000,e1m2:6:600,e1m3:1:600,e1m4:1:600,e1m5:1:600,e1m6:1:600,e1m7:5:600,e1m8:1:600,e1m6:1:640:ga').split(',').filter(Boolean);
 
 if (!process.env.LEVEL) {
   let failed = 0;
@@ -48,15 +50,19 @@ if (!process.env.LEVEL) {
 
 const map = process.env.LEVEL, fight = process.env.FIGHT === '1', walk = process.env.WALK || '';
 // the random play's inputs, from their own generator (rnd()'s formula, apart from the game's)
-let ws = +(walk.split(':')[1] ?? 1), act = null, held = 0;
+let ws = +(walk.split(':')[1] ?? 1), act = null, held = 0, imp = 0, wk = 0;
+const flags = walk.split(':')[3] ?? '';
 const r01 = () => { ws = (ws * 1103515245 + 12345) % 2147483648; return ws / 2147483648; };
 const wander = () => {
+  imp = 0;
   if (held <= 0) {
     held = 10 + Math.floor(r01() * 20);
     act = { f: [1, 1, 0, -1][Math.floor(r01() * 4)], s: [0, 0, 1, -1][Math.floor(r01() * 4)], yaw: Math.round((r01() - 0.5) * 16), fire: r01() < 0.4, jump: r01() < 0.15 };
+    if (flags.includes('a') && r01() < 0.3) imp = 1 + Math.floor(r01() * 8);
   }
   held--;
-  return `1, ${act.f}, ${act.s}, ${act.yaw}, 0, ${act.fire && r01() < 0.5 ? 1 : 0}, ${act.jump && r01() < 0.2 ? 1 : 0}, 1, 0`;
+  const i = flags.includes('a') && wk++ === 0 ? 9 : imp;
+  return `1, ${act.f}, ${act.s}, ${act.yaw}, 0, ${act.fire && r01() < 0.5 ? 1 : 0}, ${act.jump && r01() < 0.2 ? 1 : 0}, 1, ${i}`;
 };
 const sql = Object.fromEntries(SQL_FILES.map((n) => [n, fs.readFileSync(path.join(root, `sql/${n}.sql`), 'utf8')]));
 const pak = new Pak(fs.readFileSync(pakPath).buffer);
@@ -100,6 +106,7 @@ if (fight) {
   await P.db.exec('UPDATE game SET check_time = NULL'); await Q.db.exec('UPDATE qc_vm SET check_time = NULL');
 }
 const N = fight ? 400 : walk ? +walk.split(':')[2] : TICS;
+if (flags.includes('g')) for (const g of [P, Q]) await g.db.query("SELECT msg FROM host_cmd('god', '', '')");
 
 let parted = null;
 // ogre_smash12 calls ai_charge() with no argument: its step is whatever an earlier call left in OFS_PARM0, which the
@@ -127,7 +134,7 @@ for (let k = 0; k < N && !parted; k++) {
   if (sa !== sb || bad.length)
     parted = `tic ${k}: generators ${sa} ${sb}${bad.length ? ', ' : ''}${bad.slice(0, 4).map(([r, s]) => `PSQL ${fmt(r)} QuakeC ${fmt(s)}`).join(', ')}`;
 }
-const what = fight ? `${map} fight` : walk ? `${map} random play (seed ${walk.split(':')[1]})` : map;
+const what = fight ? `${map} fight` : walk ? `${map} random play (seed ${walk.split(':')[1]}${flags.includes('a') ? ', armed' : ''}${flags.includes('g') ? ', god mode' : ''})` : map;
 if (parted && smashed.length > 0 && (await smash()) > smashed[Math.max(0, smashed.length - 3)]) {
   console.log(`ok   ${what}: the same until ${parted.split(':')[0]}, where an ogre's ogre_smash12 steps by QuakeC's leftover argument (the known gap)`);
   process.exit(0);

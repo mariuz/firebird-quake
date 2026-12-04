@@ -267,14 +267,14 @@ BEGIN
     SELECT p.weapon_sound FROM player p WHERE p.id = 1 INTO lefty;
     IF (COALESCE(lefty, 0) = 0) THEN EXECUTE PROCEDURE snd(pe, 1, 'weapons/lstart.wav', 1, 1);
     -- (player_light1 and 2 leave attack_finished 0.2 s on; the press itself, W_Attack, sets 0.1 after player_light1)
-    UPDATE player p SET p.attack_finished = :qt + IIF(:btn = 2, 0.2e0, 0.1e0), p.cells = p.cells - 1, p.weapon_sound = 1, p.punchangle = -2 WHERE p.id = 1;
     IF (wl > 1) THEN                                                     -- discharge!
     BEGIN
-      EXECUTE PROCEDURE snd(pe, 1, 'weapons/lhit.wav', 1, 1);
-      EXECUTE PROCEDURE t_radius_damage(pe, pe, 35 * (ce + 1), NULL);
-      UPDATE player p SET p.cells = 0 WHERE p.id = 1;
+      -- (W_FireLightning: every cell at 35, the cells gone first; it returns before the punch and the beam's sound)
+      UPDATE player p SET p.attack_finished = :qt + IIF(:btn = 2, 0.2e0, 0.1e0), p.cells = 0, p.weapon_sound = 1 WHERE p.id = 1;
+      EXECUTE PROCEDURE t_radius_damage(pe, pe, 35 * ce, NULL);
       EXIT;
     END
+    UPDATE player p SET p.attack_finished = :qt + IIF(:btn = 2, 0.2e0, 0.1e0), p.cells = p.cells - 1, p.weapon_sound = 1, p.punchangle = -2 WHERE p.id = 1;
     EXECUTE PROCEDURE snd(pe, 1, 'weapons/lhit.wav', 1, 1);
     -- W_FireLightning: the beam traced from origin + 16 up, 600 along the view (no monsters), and LightningDamage from
     -- the origin itself to 4 past where it ended
@@ -926,6 +926,8 @@ BEGIN
     END
   END
   ELSE UPDATE player p SET p.jump_released = 1 WHERE p.id = 1;
+  -- SV_CheckVelocity, after PlayerPreThink: sv_maxvelocity 2000 on each axis (a discharge in the water throws far past it)
+  vx = MAXVALUE(-2000, MINVALUE(2000, vx)); vy = MAXVALUE(-2000, MINVALUE(2000, vy)); vz = MAXVALUE(-2000, MINVALUE(2000, vz));
 
   -- SV_AddGravity, every frame but swimming or water-jumping, on the ground too: the walk then presses into
   -- the floor and finds it again (without it FL_ONGROUND went off every other frame, halving friction
