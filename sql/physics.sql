@@ -456,7 +456,7 @@ DECLARE eminx DOUBLE PRECISION; DECLARE eminy DOUBLE PRECISION; DECLARE eminz DO
 DECLARE emaxx DOUBLE PRECISION; DECLARE emaxy DOUBLE PRECISION; DECLARE emaxz DOUBLE PRECISION;
 DECLARE bminx DOUBLE PRECISION; DECLARE bminy DOUBLE PRECISION; DECLARE bminz DOUBLE PRECISION;
 DECLARE bmaxx DOUBLE PRECISION; DECLARE bmaxy DOUBLE PRECISION; DECLARE bmaxz DOUBLE PRECISION;
-DECLARE mower INTEGER; DECLARE eflags INTEGER;
+DECLARE mower INTEGER; DECLARE eflags INTEGER; DECLARE medict INTEGER; DECLARE moedict INTEGER; DECLARE eedict INTEGER; DECLARE eoedict INTEGER;
 DECLARE world_mid INTEGER;
 DECLARE hminx DOUBLE PRECISION; DECLARE hminy DOUBLE PRECISION; DECLARE hminz DOUBLE PRECISION;
 BEGIN
@@ -490,7 +490,7 @@ BEGIN
     EXIT;
   END
 
-  SELECT e.owner_id FROM ents e WHERE e.id = :mover INTO mower;
+  SELECT e.owner_id, e.edict, IIF(e.linked_id < 0, -e.linked_id, NULL) FROM ents e WHERE e.id = :mover INTO mower, medict, moedict;
 
   -- brush models (doors, plats, …) and box entities
   bminx = MINVALUE(x1, x2) + mnx - 1; bminy = MINVALUE(y1, y2) + mny - 1; bminz = MINVALUE(z1, z2) + mnz - 1;
@@ -499,17 +499,21 @@ BEGIN
   BEGIN
     bminx = bminx - 15; bminy = bminy - 15; bminz = bminz - 15; bmaxx = bmaxx + 15; bmaxy = bmaxy + 15; bmaxz = bmaxz + 15;
   END
-  FOR SELECT e.id, e.model_id, e.solid, e.owner_id, e.x, e.y, e.z, e.minx, e.miny, e.minz, e.maxx, e.maxy, e.maxz, e.flags
+  FOR SELECT e.id, e.model_id, e.solid, e.owner_id, e.x, e.y, e.z, e.minx, e.miny, e.minz, e.maxx, e.maxy, e.maxz, e.flags,
+             e.edict, IIF(e.linked_id < 0, -e.linked_id, NULL)
         FROM ents e
        WHERE e.solid IN (2, 3, 4)
          AND (:mover IS NULL OR e.id <> :mover)
          AND e.x + e.maxx >= :bminx AND e.x + e.minx <= :bmaxx
          AND e.y + e.maxy >= :bminy AND e.y + e.miny <= :bmaxy
          AND e.z + e.maxz >= :bminz AND e.z + e.minz <= :bmaxz
-        INTO eid, emid, esolid, eowner, eox, eoy, eoz, eminx, eminy, eminz, emaxx, emaxy, emaxz, eflags
+        INTO eid, emid, esolid, eowner, eox, eoy, eoz, eminx, eminy, eminz, emaxx, emaxy, emaxz, eflags, eedict, eoedict
   DO
   BEGIN
     IF (mover IS NOT NULL AND (eowner = mover OR mower = eid)) THEN CONTINUE;   -- don't clip against own missiles / owner
+    -- (an owner QuakeC keeps as an edict number after its edict is gone, the shambler's flash: whatever takes that
+    -- number next passes through it, and it through that, as SV_ClipToLinks skips on owner)
+    IF (mover IS NOT NULL AND ((eoedict IS NOT NULL AND eoedict = medict) OR (moedict IS NOT NULL AND moedict = eedict))) THEN CONTINUE;
     IF (esolid = 4) THEN
     BEGIN
       SELECT IIF(:hull = 0, m.hull0, IIF(:hull = 1, m.hull1, m.hull2)) FROM models m WHERE m.id = :emid INTO head;

@@ -318,12 +318,13 @@ BEGIN
   IF (visible(eid, enemy) = 0) THEN RETURN 0;                  -- enemy_vis
   t = now_(); nm = nightmare();
   r = ent_range(eid, enemy);
-  -- the shot's line, eye to eye: clear (it ends on the enemy) and not across a liquid's surface
+  -- the shot's line, eye to eye: clear (it ends on the enemy) and not across a liquid's surface; a line that meets nothing
+  -- is not clear (trace_ent is the world, not the enemy: one lying down, not solid, is out of reach)
   SELECT e.x, e.y, e.z + eye_height(e.id), e.z + e.minz, e.z + e.maxz FROM ents e WHERE e.id = :eid INTO x1, y1, z1, sz1, sz2;
   SELECT e.x, e.y, e.z + eye_height(e.id), e.z + e.minz, e.z + e.maxz FROM ents e WHERE e.id = :enemy INTO x2, y2, z2, ez1, ez2;
   EXECUTE PROCEDURE trace_move(eid, 0, 0, 0, 0, 0, 0, x1, y1, z1, x2, y2, z2, 0)
     RETURNING_VALUES f, ex, ey, ez, nx, ny, nz, als, sts, io, iw, hit;
-  clear_ = IIF((f = 1 OR hit = enemy) AND NOT (io = 1 AND iw = 1), 1, 0);
+  clear_ = IIF(hit = enemy AND NOT (io = 1 AND iw = 1), 1, 0);
 
   IF (mt = 'army') THEN
   BEGIN
@@ -373,7 +374,7 @@ BEGIN
     -- change of mind enters its run (wiz_run1, wiz_side1) at once
     IF (t < af) THEN RETURN 0;
     SELECT e.attack_state FROM ents e WHERE e.id = :eid INTO nm;
-    IF (r = 3 OR (f < 1 AND hit IS DISTINCT FROM enemy)) THEN
+    IF (r = 3 OR hit IS DISTINCT FROM enemy) THEN
     BEGIN
       IF (nm <> 1) THEN
       BEGIN
@@ -1573,7 +1574,7 @@ BEGIN
     IF (st = 'missile' AND mt = 'wizard' AND anim = missile_a AND af = 9) THEN
       UPDATE ents e SET e.attack_state = (SELECT IIF(g.enemy_range < 2 AND g.enemy_vis = 1, 2, 1) FROM game g WHERE g.id = 1) WHERE e.id = :eid;
     -- sham_magic3: the next think 0.2 s later (the charge held), and the flash's model an edict of its own (self.owner,
-    -- SUB_Remove 0.7 s on), which sham_magic6 removes as it casts (the edict kept in linked_id, negated: no door's)
+    -- SUB_Remove 0.7 s on), which sham_magic6 removes as it casts (the edict kept in linked_id, negated: no door's; the shambler's owner)
     IF (st = 'missile' AND mt = 'shambler' AND anim = 'magic' AND af = 2) THEN
     BEGIN
       UPDATE ents e SET e.nextthink = e.nextthink + 0.2e0, e.linked_id = -ed_alloc() WHERE e.id = :eid;
@@ -1581,8 +1582,8 @@ BEGIN
     END
     IF (st = 'missile' AND mt = 'shambler' AND anim = 'magic' AND af = 5) THEN
     BEGIN
+      -- (its owner stays that edict's number: trace_move lets whatever takes it next through, as QuakeC does)
       EXECUTE PROCEDURE ed_free((SELECT -e.linked_id FROM ents e WHERE e.id = :eid));
-      UPDATE ents e SET e.linked_id = NULL WHERE e.id = :eid;
     END
     -- ogre_smash11: the next think up to 0.2 s later
     IF (st = 'melee' AND mt = 'ogre' AND anim = 'smash' AND af = 10) THEN UPDATE ents e SET e.nextthink = e.nextthink + rnd() * 0.2e0 WHERE e.id = :eid;

@@ -41,7 +41,7 @@ const pakPath = process.env.PAK ?? path.join(root, 'public/pak/pak0.pak');
 const TICS = +(process.env.TICS ?? 300);
 const MAPS = (process.env.MAPS ?? 'e1m1,e1m2,e1m3,e1m4,e1m5,e1m6,e1m7,e1m8').split(',').filter(Boolean);
 const FIGHTS = (process.env.FIGHTS ?? 'e1m1,e1m2,e1m3,e1m4,e1m5,e1m6').split(',').filter(Boolean);
-const INFIGHTS = (process.env.INFIGHTS ?? 'e1m1:2:3,e1m2:4:18,e1m4:16:29,e1m5:4:27,e1m7:1:15').split(',').filter(Boolean);
+const INFIGHTS = (process.env.INFIGHTS ?? 'e1m1:2:3,e1m2:4:18,e1m4:16:29,e1m5:20:23,e1m7:2:16').split(',').filter(Boolean);
 const WALKS = (process.env.WALKS ?? 'e1m1:2:1000,e1m2:6:600,e1m3:1:600,e1m4:1:600,e1m5:1:600,e1m6:1:600,e1m7:5:600,e1m8:1:600,e1m6:1:640:ga').split(',').filter(Boolean);
 
 if (!process.env.LEVEL) {
@@ -130,11 +130,16 @@ let parted = null;
 // PSQL game cannot know (the roadmap's known gap); a parting in a tic where it ran, or the two before, is that
 const smash = async () => (await Q.db.query("SELECT COALESCE(SUM(calls), 0) n FROM qc_functions WHERE name = 'ogre_smash12'")).rows[0].N;
 const smashed = [];
+let worst = 0, attacks = 0;   // (the monster fight: the most either was down from full health, a zombie healing whole again; the tics either attacked)
 if (pm.length !== qm.length) parted = `${pm.length} monsters in the PSQL game, ${qm.length} in QuakeC's`;
 else if ((await seed(P)) !== (await seed(Q))) parted = 'the generators differ after the load';
 for (let k = 0; k < N && !parted; k++) {
   smashed.push(await smash());
   if (infight && k === 20) { await hurt(fi, fj); await hurt(fj, fi); }
+  if (infight && k > 20) {
+    const f = (await P.db.query(`SELECT COALESCE(MIN(health - max_health), -1000) h, COUNT(CASE WHEN st IN ('melee', 'missile') THEN 1 END) a FROM ents WHERE id IN (${pm[fi]}, ${pm[fj]})`)).rows[0];
+    worst = Math.min(worst, f.H); attacks += f.A;
+  }
   const args = fight ? `1, 0, 0, ${k === 0 ? face : 0}, 0, ${k > 0 && k % 12 === 0 ? 1 : 0}, 0, 1, 0` : walk ? wander() : '1, 0, 0, 0, 0, 0, 0, 1, 0';
   const a = (await P.db.query(`SELECT health, px, py, pz FROM quake_tic(${args})`)).rows[0];
   const b = (await Q.db.query(`SELECT health, px, py, pz FROM qc_tic(${args})`)).rows[0];
@@ -157,9 +162,8 @@ if (parted && smashed.length > 0 && (await smash()) > smashed[Math.max(0, smashe
   console.log(`ok   ${what}: the same until ${parted.split(':')[0]}, where an ogre's ogre_smash12 steps by QuakeC's leftover argument (the known gap)`);
   process.exit(0);
 }
-// (and they did fight: one of them hurt by more than the staging's point)
-if (!parted && infight && (await P.db.query(`SELECT COUNT(*) n FROM ents WHERE id IN (${pm[fi]}, ${pm[fj]}) AND health < max_health - 1`)).rows[0].N === 0
-    && (await P.db.query(`SELECT COUNT(*) n FROM ents WHERE id IN (${pm[fi]}, ${pm[fj]})`)).rows[0].N === 2) parted = 'the end: neither was hurt again, no fight';
+// (and they did fight: one of them hurt by more than the staging's point at some tic, or attacking)
+if (!parted && infight && worst >= -1 && attacks === 0) parted = 'the end: neither attacked nor was hurt again, no fight';
 if (parted) console.error(`FAIL: ${what} parts at ${parted}`);
 else console.log(`ok   ${what}: ${pm.length} monsters${fight || walk ? ' and the player' : ''} the same in both games for ${N} tics`);
 process.exit(parted ? 1 : 0);

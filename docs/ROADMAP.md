@@ -653,7 +653,12 @@ to the same behaviour, with a test of its own:
     E1M1 to E1M8 for 600 tics: nine hold to the end, one parts on `ogre_smash12`, and the shambler's showed its
     **flash**: `sham_magic3` spawns `s_light.mdl` as an edict of its own (the shambler's `owner`, `SUB_Remove` 0.7 s
     on) and `sham_magic6` removes it as it casts, so the edicts after it are numbered as QuakeC's only with it taken.
-    And `ed_free` of an edict whose removal was pending (`ed_free_later`) frees it now.
+    The shambler's `owner` stays that edict's number after it is gone, and `SV_ClipToLinks` skips on owner both ways,
+    so whatever takes the number next (a zombie's gib, here) passes through the shambler and it through that
+    (`trace_move` keeps the number, negated in `linked_id`). An **attack check** needs its line to end on the enemy
+    (`trace_ent != targ`: a line that meets nothing leaves the world there), so a zombie lying down, not solid, is never
+    shot at; the PSQL game had counted a line that met nothing as clear. And `ed_free` of an edict whose removal was
+    pending (`ed_free_later`) frees it now.
   Left: **`ogre_smash12`** calls `ai_charge()` with no argument, so its step is whatever the last call left in
   `OFS_PARM0`; the PSQL game cannot know it without QuakeC's globals (E1M2's seeds 2, 3, 4, 7, 8, 10 and 12,
   where the ogres smash often, E1M3's 9 and 12, E1M6's 8 and 12). Logged in QuakeC mode, it was 2, 3 or 5 in those
