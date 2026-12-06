@@ -17,6 +17,11 @@
 // g, god mode in both games from the start; a, armed (impulse 9 in the first tic, then with a new action, three times
 // in ten, a weapon impulse 1 to 8 drawn), so nails, grenades, rockets and the thunderbolt are in play.
 //
+// Then monsters fighting each other (INFIGHTS, map:i:j, the i-th and j-th monsters in id order, of two kinds, near and
+// in sight of each other): the player in notarget in both games, standing still; at tic 20 (both awake, so hurt) each
+// hurts the other for a point (the PSQL game's t_damage, QuakeC's T_Damage at the next frame's start, as the PSQL game's
+// clock reads between tics), so each turns on the other, and the fight goes on, compared as a level is, for 400 tics.
+//
 // A run that parts in a tic where an ogre's ogre_smash12 ran (or the two before) passes with a note: that frame calls
 // ai_charge() with no argument, so QuakeC steps by whatever an earlier call left behind (ROADMAP: the known gap).
 //
@@ -36,19 +41,21 @@ const pakPath = process.env.PAK ?? path.join(root, 'public/pak/pak0.pak');
 const TICS = +(process.env.TICS ?? 300);
 const MAPS = (process.env.MAPS ?? 'e1m1,e1m2,e1m3,e1m4,e1m5,e1m6,e1m7,e1m8').split(',').filter(Boolean);
 const FIGHTS = (process.env.FIGHTS ?? 'e1m1,e1m2,e1m3,e1m4,e1m5,e1m6').split(',').filter(Boolean);
+const INFIGHTS = (process.env.INFIGHTS ?? 'e1m1:2:3,e1m2:4:18,e1m4:16:29,e1m5:4:27,e1m7:1:15').split(',').filter(Boolean);
 const WALKS = (process.env.WALKS ?? 'e1m1:2:1000,e1m2:6:600,e1m3:1:600,e1m4:1:600,e1m5:1:600,e1m6:1:600,e1m7:5:600,e1m8:1:600,e1m6:1:640:ga').split(',').filter(Boolean);
 
 if (!process.env.LEVEL) {
   let failed = 0;
-  for (const [map, fight, walk] of [...MAPS.map((m) => [m, '', '']), ...FIGHTS.map((m) => [m, '1', '']), ...WALKS.map((w) => [w.split(':')[0], '', w])]) {
-    const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url)], { env: { ...process.env, LEVEL: map, FIGHT: fight, WALK: walk }, stdio: 'inherit' });
+  for (const [map, fight, walk, infight] of [...MAPS.map((m) => [m, '', '', '']), ...FIGHTS.map((m) => [m, '1', '', '']),
+    ...INFIGHTS.map((f) => [f.split(':')[0], '', '', f]), ...WALKS.map((w) => [w.split(':')[0], '', w, ''])]) {
+    const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url)], { env: { ...process.env, LEVEL: map, FIGHT: fight, WALK: walk, INFIGHT: infight }, stdio: 'inherit' });
     if (r.status !== 0) failed++;
   }
-  console.log(failed ? `${failed} level(s) parted` : `all ${MAPS.length} levels the same for ${TICS} tics, ${FIGHTS.length} fights for 400 and ${WALKS.length} random plays`);
+  console.log(failed ? `${failed} level(s) parted` : `all ${MAPS.length} levels the same for ${TICS} tics, ${FIGHTS.length} fights for 400, ${INFIGHTS.length} monster fights for 400 and ${WALKS.length} random plays`);
   process.exit(failed ? 1 : 0);
 }
 
-const map = process.env.LEVEL, fight = process.env.FIGHT === '1', walk = process.env.WALK || '';
+const map = process.env.LEVEL, fight = process.env.FIGHT === '1', walk = process.env.WALK || '', infight = process.env.INFIGHT || '';
 // the random play's inputs, from their own generator (rnd()'s formula, apart from the game's)
 let ws = +(walk.split(':')[1] ?? 1), act = null, held = 0, imp = 0, wk = 0;
 const flags = walk.split(':')[3] ?? '';
@@ -105,8 +112,18 @@ if (fight) {
   // (checkclient's PVS found afresh in both: the last was found where the player stood at the load)
   await P.db.exec('UPDATE game SET check_time = NULL'); await Q.db.exec('UPDATE qc_vm SET check_time = NULL');
 }
-const N = fight ? 400 : walk ? +walk.split(':')[2] : TICS;
+const N = fight || infight ? 400 : walk ? +walk.split(':')[2] : TICS;
 if (flags.includes('g')) for (const g of [P, Q]) await g.db.query("SELECT msg FROM host_cmd('god', '', '')");
+// the monster fight's staging: a point of damage each way, in both games
+const [fi, fj] = infight ? infight.split(':').slice(1).map(Number) : [];
+if (infight) for (const g of [P, Q]) await g.db.query("SELECT msg FROM host_cmd('notarget', '', '')");
+const hurt = async (a, b) => {
+  await P.db.exec(`EXECUTE PROCEDURE t_damage(${pm[a]}, ${pm[b]}, ${pm[b]}, 1)`);
+  const v = (await Q.db.query("SELECT depth d, g_time g, sv_time t, qc_fn('T_Damage') f FROM qc_vm WHERE id = 1")).rows[0];
+  await Q.db.exec(`EXECUTE PROCEDURE qc_sg(${v.G}, ${v.T + 0.05})`);
+  await Q.db.query(`EXECUTE PROCEDURE qc_inv4(${(v.D ?? 0) + 1}, ${v.F}, ${qm[a]}, 0, 0, ${qm[b]}, 0, 0, ${qm[b]}, 0, 0, 1, 0, 0)`);
+  await Q.db.exec(`UPDATE qc_vm SET depth = ${v.D ?? 'NULL'} WHERE id = 1`);
+};
 
 let parted = null;
 // ogre_smash12 calls ai_charge() with no argument: its step is whatever an earlier call left in OFS_PARM0, which the
@@ -117,6 +134,7 @@ if (pm.length !== qm.length) parted = `${pm.length} monsters in the PSQL game, $
 else if ((await seed(P)) !== (await seed(Q))) parted = 'the generators differ after the load';
 for (let k = 0; k < N && !parted; k++) {
   smashed.push(await smash());
+  if (infight && k === 20) { await hurt(fi, fj); await hurt(fj, fi); }
   const args = fight ? `1, 0, 0, ${k === 0 ? face : 0}, 0, ${k > 0 && k % 12 === 0 ? 1 : 0}, 0, 1, 0` : walk ? wander() : '1, 0, 0, 0, 0, 0, 0, 1, 0';
   const a = (await P.db.query(`SELECT health, px, py, pz FROM quake_tic(${args})`)).rows[0];
   const b = (await Q.db.query(`SELECT health, px, py, pz FROM qc_tic(${args})`)).rows[0];
@@ -134,11 +152,14 @@ for (let k = 0; k < N && !parted; k++) {
   if (sa !== sb || bad.length)
     parted = `tic ${k}: generators ${sa} ${sb}${bad.length ? ', ' : ''}${bad.slice(0, 4).map(([r, s]) => `PSQL ${fmt(r)} QuakeC ${fmt(s)}`).join(', ')}`;
 }
-const what = fight ? `${map} fight` : walk ? `${map} random play (seed ${walk.split(':')[1]}${flags.includes('a') ? ', armed' : ''}${flags.includes('g') ? ', god mode' : ''})` : map;
+const what = fight ? `${map} fight` : infight ? `${map} monster fight (${(await P.db.query(`SELECT LIST(mtype, ' and ') m FROM (SELECT mtype FROM ents WHERE id IN (${pm[fi]}, ${pm[fj]}) ORDER BY id)`)).rows[0].M})` : walk ? `${map} random play (seed ${walk.split(':')[1]}${flags.includes('a') ? ', armed' : ''}${flags.includes('g') ? ', god mode' : ''})` : map;
 if (parted && smashed.length > 0 && (await smash()) > smashed[Math.max(0, smashed.length - 3)]) {
   console.log(`ok   ${what}: the same until ${parted.split(':')[0]}, where an ogre's ogre_smash12 steps by QuakeC's leftover argument (the known gap)`);
   process.exit(0);
 }
+// (and they did fight: one of them hurt by more than the staging's point)
+if (!parted && infight && (await P.db.query(`SELECT COUNT(*) n FROM ents WHERE id IN (${pm[fi]}, ${pm[fj]}) AND health < max_health - 1`)).rows[0].N === 0
+    && (await P.db.query(`SELECT COUNT(*) n FROM ents WHERE id IN (${pm[fi]}, ${pm[fj]})`)).rows[0].N === 2) parted = 'the end: neither was hurt again, no fight';
 if (parted) console.error(`FAIL: ${what} parts at ${parted}`);
 else console.log(`ok   ${what}: ${pm.length} monsters${fight || walk ? ' and the player' : ''} the same in both games for ${N} tics`);
 process.exit(parted ? 1 : 0);

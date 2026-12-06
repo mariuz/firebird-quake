@@ -300,7 +300,7 @@ CREATE OR ALTER PROCEDURE ed_free (s INTEGER)
 AS
 BEGIN
   IF (s IS NOT NULL) THEN
-    UPDATE OR INSERT INTO edict_free (edict, freetime) VALUES (:s, (SELECT g.sv_time FROM game g WHERE g.id = 1)) MATCHING (edict);
+    UPDATE OR INSERT INTO edict_free (edict, freetime, free_tic) VALUES (:s, (SELECT g.sv_time FROM game g WHERE g.id = 1), NULL) MATCHING (edict);
 END^
 
 -- the time a think scheduled now counts from, QuakeC's time: inside a think the think's own (run_physics sets the

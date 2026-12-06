@@ -631,8 +631,7 @@ to the same behaviour, with a test of its own:
     pack the move ends below); **a body** keeps the player's box (`PlayerDie` sets no size); **a trigger** waiting
     out its `wait` is checked against QuakeC's time, not the frame's end; **ammo picked up** changes weapon only when
     the one in hand was the best (`ammo_touch`), not from the axe. Of 42 armed seeds over E1M1 and E1M3 to E1M8
-    (1000 tics each), 37 hold to the end; the five that part do so on `ogre_smash12`. Not yet compared: the level's monsters fighting each
-    other at length, and the thunderbolt under water.
+    (1000 tics each), 37 hold to the end; the five that part do so on `ogre_smash12`. Not yet compared: the thunderbolt under water.
   - **God mode** (`GOD=1` in the sweeps, `g` in `WALKS`: `host_cmd('god')` in both games), armed, 2000 tics: the
     player lives through the whole level, so the walks reach its far end. It found: the **thunderbolt** sets
     `attack_finished` in its think, and its **discharge** in water takes every cell (`35 * cells` of damage, then 0),
@@ -648,6 +647,13 @@ to the same behaviour, with a test of its own:
     `sv_maxvelocity` (2000) at the end of `PlayerPreThink`. Of 28 seeds over E1M1 and E1M3 to E1M8 (2000 tics each,
     free edicts compared every tic), 23 hold to the end; the five that part do so on `ogre_smash12` (E1M3's 2 and 4,
     E1M6's 1, 3 and 4).
+  - **Monsters fighting monsters** (`INFIGHTS=map:i:j` in the level parity test: the player in notarget, two monsters of
+    two kinds near each other hurt once each way at tic 20, then left to fight; staged between tics, QuakeC's
+    `T_Damage` runs at the next frame's start, which is what the PSQL game's clock reads there). Eleven pairs over
+    E1M1 to E1M8 for 600 tics: nine hold to the end, one parts on `ogre_smash12`, and the shambler's showed its
+    **flash**: `sham_magic3` spawns `s_light.mdl` as an edict of its own (the shambler's `owner`, `SUB_Remove` 0.7 s
+    on) and `sham_magic6` removes it as it casts, so the edicts after it are numbered as QuakeC's only with it taken.
+    And `ed_free` of an edict whose removal was pending (`ed_free_later`) frees it now.
   Left: **`ogre_smash12`** calls `ai_charge()` with no argument, so its step is whatever the last call left in
   `OFS_PARM0`; the PSQL game cannot know it without QuakeC's globals (E1M2's seeds 2, 3, 4, 7, 8, 10 and 12,
   where the ogres smash often, E1M3's 9 and 12, E1M6's 8 and 12). Logged in QuakeC mode, it was 2, 3 or 5 in those

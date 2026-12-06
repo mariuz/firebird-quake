@@ -1572,8 +1572,18 @@ BEGIN
     -- and WizardAttackFinished: near and in sight by the globals the last ai_run left (anyone's), slide; else straight
     IF (st = 'missile' AND mt = 'wizard' AND anim = missile_a AND af = 9) THEN
       UPDATE ents e SET e.attack_state = (SELECT IIF(g.enemy_range < 2 AND g.enemy_vis = 1, 2, 1) FROM game g WHERE g.id = 1) WHERE e.id = :eid;
-    -- sham_magic3: the next think 0.2 s later (the charge held)
-    IF (st = 'missile' AND mt = 'shambler' AND anim = 'magic' AND af = 2) THEN UPDATE ents e SET e.nextthink = e.nextthink + 0.2e0 WHERE e.id = :eid;
+    -- sham_magic3: the next think 0.2 s later (the charge held), and the flash's model an edict of its own (self.owner,
+    -- SUB_Remove 0.7 s on), which sham_magic6 removes as it casts (the edict kept in linked_id, negated: no door's)
+    IF (st = 'missile' AND mt = 'shambler' AND anim = 'magic' AND af = 2) THEN
+    BEGIN
+      UPDATE ents e SET e.nextthink = e.nextthink + 0.2e0, e.linked_id = -ed_alloc() WHERE e.id = :eid;
+      EXECUTE PROCEDURE ed_free_later((SELECT -e.linked_id FROM ents e WHERE e.id = :eid), 0.7e0);
+    END
+    IF (st = 'missile' AND mt = 'shambler' AND anim = 'magic' AND af = 5) THEN
+    BEGIN
+      EXECUTE PROCEDURE ed_free((SELECT -e.linked_id FROM ents e WHERE e.id = :eid));
+      UPDATE ents e SET e.linked_id = NULL WHERE e.id = :eid;
+    END
     -- ogre_smash11: the next think up to 0.2 s later
     IF (st = 'melee' AND mt = 'ogre' AND anim = 'smash' AND af = 10) THEN UPDATE ents e SET e.nextthink = e.nextthink + rnd() * 0.2e0 WHERE e.id = :eid;
     -- (the zombie throws on its throw's last frame: atta13, attb14, attc12)
