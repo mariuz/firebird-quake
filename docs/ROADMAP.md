@@ -646,8 +646,8 @@ to the same behaviour, with a test of its own:
     `FL_SWIM`; a **trigger_relay** stays after it fires (the PSQL game had removed it as a `trigger_once`); a
     **pickup of ammo** ends a nailgun's cycle (`W_SetCurrentAmmo`'s `player_run`); and the player's velocity is held to
     `sv_maxvelocity` (2000) at the end of `PlayerPreThink`. Of 28 seeds over E1M1 and E1M3 to E1M8 (2000 tics each,
-    free edicts compared every tic), 23 hold to the end; four part on `ogre_smash12` (E1M3's 4, E1M6's 1, 3 and 4),
-    and E1M3's seed 2 parts at tic 1858 on a monster's step, not yet traced.
+    free edicts compared every tic), 23 hold to the end; the five that part do so on `ogre_smash12` (E1M3's 2 and 4,
+    E1M6's 1, 3 and 4).
   Left: **`ogre_smash12`** calls `ai_charge()` with no argument, so its step is whatever the last call left in
   `OFS_PARM0`; the PSQL game cannot know it without QuakeC's globals (E1M2's seeds 2, 3, 4, 7, 8, 10 and 12,
   where the ogres smash often, E1M3's 9 and 12, E1M6's 8 and 12). Logged in QuakeC mode, it was 2, 3 or 5 in those
