@@ -652,7 +652,8 @@ to the same behaviour, with a test of its own:
   - **Monsters fighting monsters** (`INFIGHTS=map:i:j` in the level parity test: the player in notarget, two monsters of
     two kinds near each other hurt once each way at tic 20, then left to fight; staged between tics, QuakeC's
     `T_Damage` runs at the next frame's start, which is what the PSQL game's clock reads there). Eleven pairs over
-    E1M1 to E1M8 for 600 tics: nine hold to the end, one parts on `ogre_smash12`, and the shambler's showed its
+    E1M1 to E1M8 for 600 tics: nine hold to the end, one parts on `ogre_smash12` (nine more on E1M3, E1M7 and E1M8
+    for 400 tics, every pair of kinds there with a clear line: seven hold, two part on it), and the shambler's showed its
     **flash**: `sham_magic3` spawns `s_light.mdl` as an edict of its own (the shambler's `owner`, `SUB_Remove` 0.7 s
     on) and `sham_magic6` removes it as it casts, so the edicts after it are numbered as QuakeC's only with it taken.
     The shambler's `owner` stays that edict's number after it is gone, and `SV_ClipToLinks` skips on owner both ways,
