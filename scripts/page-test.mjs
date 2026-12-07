@@ -1,6 +1,7 @@
 // page-test.mjs – the built page (dist/) starts in a real browser: served as GitHub Pages serves it (no
 // COOP/COEP headers), opened in headless Chromium, it opens the database from the schema image, loads the
-// start map and runs tics, with no error on the page; then QuakeC mode, a deathmatch with three bots, does
+// start map and runs tics, with no error on the page; a demo recorded through a level change plays back through it;
+// then QuakeC mode, a deathmatch with three bots, does
 // the same. The Node tests run the game's SQL but never the page, so a page that stopped at start-up (a
 // const used above its line) or a QuakeC spawn that failed only on the schema image went out with CI green.
 //
@@ -69,6 +70,25 @@ await page.goto(base);
 await running('the start map in the PSQL game', '^quake_tic');
 assert(logs.some((l) => /database ready in \d+ ms \(the schema from schema-/.test(l)), `the database opened from the schema image (${logs.find((l) => /database ready/.test(l)) ?? 'no log'})`);
 assert(!(await page.evaluate(() => crossOriginIsolated)), 'without cross-origin isolation: the engine built without threads needs none');
+
+// a demo through a level change, from the console as Quake's: record, changelevel, stop; playdemo plays the first
+// level, then loads the second with its seed and plays it, and hands the game back
+const q = (cmd) => page.evaluate((c) => window.quake.con.execute(c), cmd);
+const first = await page.evaluate(() => window.quake.map.name);
+await q('record');
+await page.waitForTimeout(1500);
+await q('changelevel e1m1');
+await page.waitForFunction(() => window.quake.map?.name === 'e1m1' && window.quake.recording, null, { timeout: 120000, polling: 250 }).catch(() => {});
+await page.waitForTimeout(1500);
+await q('stop');
+const dm = await page.evaluate(() => { const d = window.quake.demo; return d && { map: d.map, tics: d.tics.length, levels: (d.levels ?? []).map((l) => [l.map, l.tics.length]) }; });
+assert(dm?.map === first && dm.tics > 5 && dm.levels.length === 1 && dm.levels[0][0] === 'e1m1' && dm.levels[0][1] > 5,
+  `a demo recorded on ${first} goes on into E1M1 after changelevel (${JSON.stringify(dm)})`);
+await q('playdemo');
+const ended = await page.waitForFunction(() => window.quake.map?.name === 'e1m1' && window.quake.demoPlayer?.level === 1, null, { timeout: 120000, polling: 100 })
+  .then(() => page.waitForFunction(() => !window.quake.demoPlayer, null, { timeout: 120000, polling: 250 })).then(() => true, () => false);
+assert(ended && errors.length === 0 && await page.evaluate(() => window.quake.map.name) === 'e1m1',
+  `played back, it goes from ${first} to E1M1 and ends there${errors.length ? `; errors: ${errors.join(' | ')}` : ''}`);
 
 // QuakeC mode: a deathmatch on E1M1 with three bots, from the page's own settings
 await page.evaluate(() => localStorage.setItem('firebird-quake:settings', JSON.stringify({ logic: 'qc', mode: 'deathmatch', bots: 3, map: 'e1m1' })));

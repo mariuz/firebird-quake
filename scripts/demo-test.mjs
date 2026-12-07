@@ -2,7 +2,7 @@
 // monsters fighting and the player shooting, then played back from the demo in a fresh database and in
 // one that has played another level since; every tic of the playback must match the recording bit for
 // bit, and so must the entities at the end. Then the same in QuakeC mode, and a demo recorded mid-level,
-// which starts from a save of that moment.
+// which starts from a save of that moment, and one that goes on through a level change.
 //
 //   node scripts/demo-test.mjs
 //   QCJIT=all node scripts/demo-test.mjs     the QuakeC playback compiled, the recording interpreted
@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { FirebirdBrowser, DirectTransport } from 'firebird-wasm/browser';
 import { Pak } from '../src/pak.js';
 import { createSchema, loadProgs, loadResources, loadMap, SQL_FILES } from '../src/loader.js';
-import { exportDemo, importDemo, DemoPlayer } from '../src/demos.js';
+import { exportDemo, importDemo, joinDemo, DemoPlayer } from '../src/demos.js';
 import { QcJit } from '../src/qcjit.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -121,6 +121,49 @@ for (const qc of [false, true]) {
   if (qc) { await loadMap(N.db, pak, N.res, 'e1m1'); await loadProgs(N.db, pak); }
   const pn = await play(N, demo);
   assert(first(trace, pn.trace) === -1 && pn.ents === ents, `${mode}: played back from that save in a fresh database, every tic and every entity match (diverged at ${first(trace, pn.trace)})`);
+  await N.db.close();
+}
+
+// through a level change (changelevel, the player carried): the page records the next level as a demo of its own
+// and joins them (joinDemo); played back, each level is spawned with its seed and fed its calls, and what the
+// player carries into the second comes from the first's calls, so the whole game matches
+const changeLevel = async (env, qc, mapName, seed) => {
+  if (qc) await env.db.exec('EXECUTE PROCEDURE qc_change_parms');
+  await loadMap(env.db, pak, env.res, mapName, { skill: 2, newGame: false, seed });
+  if (qc) await env.db.exec('EXECUTE PROCEDURE qc_begin_map(2, 1)');
+};
+for (const qc of [false, true]) {
+  const mode = qc ? 'QuakeC mode' : 'the PSQL game';
+  const L = await fresh();
+  if (qc) { await loadMap(L.db, pak, L.res, 'e1m1'); await loadProgs(L.db, pak); }
+  await startLevel(L, qc, null);
+  await L.db.exec('EXECUTE PROCEDURE demo_record');
+  const trace = [];
+  for (let i = 0; i < 120; i++) trace.push(line(await row(L.db, qc, input(i))));
+  await L.db.exec('EXECUTE PROCEDURE demo_stop');
+  const part1 = await exportDemo(L.db);
+  await changeLevel(L, qc, 'e1m2', null);
+  await L.db.exec('EXECUTE PROCEDURE demo_record');
+  for (let i = 0; i < 120; i++) trace.push(line(await row(L.db, qc, input(i + 300))));
+  await L.db.exec('EXECUTE PROCEDURE demo_stop');
+  const demo = joinDemo([part1, await exportDemo(L.db)]), ents = await entsOf(L.db);
+  await L.db.close();
+  const carried = trace[120].split(',');
+  assert(demo.map === 'e1m1' && demo.levels?.length === 1 && demo.levels[0].map === 'e1m2' && demo.levels[0].tics.length === 120 && !demo.save,
+    `${mode}: a demo of E1M1 and E1M2 (seeds ${demo.seed}, ${demo.levels[0].seed}); into E1M2 the player carried weapons ${carried[8]}, ${carried[7]} shells`);
+  const N = await fresh();
+  if (qc) { await loadMap(N.db, pak, N.res, 'e1m1'); await loadProgs(N.db, pak); }
+  const d = JSON.parse(JSON.stringify(demo));
+  await importDemo(N.db, d);
+  await startLevel(N, qc, d.seed);
+  const player = new DemoPlayer(d), pt = [];
+  for (;;) {
+    for (let args; (args = player.next());) pt.push(line(await row(N.db, qc, args)));
+    if (!player.hasNext) break;
+    const l = player.advance();
+    await changeLevel(N, qc, l.map, l.seed);
+  }
+  assert(first(trace, pt) === -1 && await entsOf(N.db) === ents, `${mode}: played back across the level change in a fresh database, every tic and every entity match (diverged at ${first(trace, pt)})`);
   await N.db.close();
 }
 

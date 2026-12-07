@@ -6,7 +6,8 @@
 -- level's map, skill, logic and seed, and demo_tics, the arguments of each call after the spawn, which
 -- demo_note (physics.sql) appends while recording. Playback is the page's: it loads the map with the
 -- seed (loadMap's seed option sets rng.next_seed) and feeds the rows back in; src/demos.js carries a
--- demo to the browser's storage and back. A demo is one level: init_map stops a recording.
+-- demo to the browser's storage and back. A demo here is one level: init_map stops a recording; the page records
+-- the next level after a level change as a demo of its own and joins them (src/demos.js's joinDemo).
 --
 -- Recorded mid-level (Quake's record works at any moment, the server sending the whole state first), a
 -- demo starts from a save: demo_record saves the game into slot 13 (rng included, so the random choices

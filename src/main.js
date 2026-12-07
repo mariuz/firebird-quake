@@ -34,7 +34,7 @@ import { Pak, Wad2, loadPalette, PakSet, qpic } from './pak.js';
 import { createSchema, loadResources, loadMap, loadProgs, setView } from './loader.js';
 import { QcJit } from './qcjit.js';
 import { exportSave, importSave, saveFile, readSaveFile, SaveStore } from './saves.js';
-import { exportDemo, importDemo, DemoPlayer } from './demos.js';
+import { exportDemo, importDemo, joinDemo, DemoPlayer } from './demos.js';
 import { frameDlights, dlightAt } from './dlights.js';
 import { Menu } from './menu.js';
 import { Renderer, lightPoint } from './renderer.js';
@@ -84,6 +84,7 @@ const QUICK_SLOT = 12;     // F6 / F9: Quake's quick.sav, not in the menu's list
 let recording = false;     // a demo is being recorded (sql/demo.sql)
 let demoPlayer = null;     // a demo playing back: its recorded calls replace the input (src/demos.js)
 let demo = null;           // the last demo recorded or opened
+let demoParts = [];        // the levels of the demo being recorded that came before this one
 let scores = [];           // deathmatch: every client's frags (qc_scores), refreshed a few times a second
 let scoresAt = 0;
 try { Object.assign(settings, JSON.parse(localStorage.getItem('firebird-quake:settings') || '{}')); } catch { /* defaults */ }
@@ -223,7 +224,9 @@ function startMap(...args) { return serial(() => loadLevel(...args)); }
 async function loadLevel(name, newGame, { save = null, seed = null } = {}) {
   running = false;
   await drain();                          // a tic in flight was the old level's
-  if (recording) await stopRecording();   // a demo is one level
+  // a level changed to (changelevel) goes on into the demo being recorded; a new game or a save ends it
+  const carryOn = recording && !newGame && !save;
+  if (recording) await stopRecording(carryOn);
   if (!seed) demoPlayer = null;
   setStatus(`Loading ${name} into Firebird…`);
   const t0 = performance.now();
@@ -277,6 +280,7 @@ async function loadLevel(name, newGame, { save = null, seed = null } = {}) {
   setStatus('');
   $('mapname').textContent = name;
   $('map').value = name;
+  if (carryOn) { await db.exec('EXECUTE PROCEDURE demo_record'); recording = true; updateDemoButtons(); }
   lastTic = performance.now();
   running = true;
 }
@@ -347,25 +351,41 @@ async function startRecording() {
   await serial(async () => {
     // (the engine runs calls in order: a tic sent before this is in the save, every one after is recorded)
     try { await db.exec('EXECUTE PROCEDURE demo_record'); } catch (err) { flash(sqlMessage(err), true); return; }
-    recording = true;
+    recording = true; demoParts = [];
     updateDemoButtons();
     flash(`recording a demo of ${map.name}`);
   });
 }
 
-async function stopRecording() {
+// goOn: the level is changing, and the recording goes on into the next one (this level kept in demoParts)
+async function stopRecording(goOn = false) {
   recording = false;
   await db.exec('EXECUTE PROCEDURE demo_stop');
-  demo = await exportDemo(db);
+  const part = await exportDemo(db);
+  if (goOn) { if (part) demoParts.push(part); return; }
+  demo = joinDemo([...demoParts, part]);
+  demoParts = [];
   if (demo && SaveStore.available()) await SaveStore.put(pakKey, 'demo', demo).catch(() => {});
   updateDemoButtons();
-  if (demo) flash(`demo of ${demo.map} recorded: ${demo.tics.reduce((n, r) => n + r[0], 0)} tics`);
+  if (demo) {
+    const levels = [demo, ...(demo.levels ?? [])];
+    flash(`demo of ${levels.map((l) => l.map).join(', ')} recorded: ${levels.reduce((n, l) => n + l.tics.reduce((m, r) => m + r[0], 0), 0)} tics`);
+  }
+}
+
+// a demo's level played out and another recorded after it: that level, spawned with its seed, carrying the
+// player as the recording did (the calls before decided what the player carries)
+async function nextDemoLevel() {
+  const p = demoPlayer, l = p.advance();
+  settings.skill = l.skill; $('skill').value = String(l.skill); saveSettings();
+  await startMap(l.map, false, { seed: l.seed });
+  demoPlayer = p;
 }
 
 async function playDemo(d = demo) {
   if (!d || !db) return;
   try {
-    if (!pak.has(`maps/${d.map}.bsp`)) throw new Error(`${d.map} is not in this pak`);
+    for (const l of [d, ...(d.levels ?? [])]) if (!pak.has(`maps/${l.map}.bsp`)) throw new Error(`${l.map} is not in this pak`);
     if (recording) await stopRecording();
     await importDemo(db, d);
     settings.logic = d.qc === 1 ? 'qc' : 'psql'; $('logic').value = settings.logic;
@@ -483,6 +503,9 @@ async function frame() {
       pending = null;
       if (gen !== mapGen || !running) { nextFrame(); return; }  // a level loaded meanwhile: the result was its predecessor's
     }
+    // a demo's level played out: the next one it recorded, or (no call left to run) the game handed back
+    if (cur?.demoDone && demoPlayer?.hasNext) { await nextDemoLevel(); nextFrame(); return; }
+    if (cur && !cur.last) { demoPlayer = null; updateDemoButtons(); nextFrame(); return; }
     if (cur) {
       last = cur.last;
       if (last.MSG && last.MSG !== lastMsg) con.print(last.MSG.trimEnd());   // the message line goes to the console too, as Con_Printf's
@@ -922,7 +945,7 @@ async function boot() {
     db = await openDatabase();
     // for the devtools console: await quake.sql('SELECT * FROM player'); quake.renderer, quake.res, quake.settings, quake.last;
     // the QuakeC VM: await quake.loadProgs(); await quake.sql("EXECUTE PROCEDURE qc_run('worldspawn', 0)"); await quake.sql('SELECT * FROM qc_log')
-    window.quake = { db, audio, settings, sql: (q, p) => db.query(q, p).then((r) => r.rows), loadProgs: () => loadProgs(db, pak), get jit() { return jit; }, get menu() { return menu; }, con, get binds() { return binds; }, get renderer() { return renderer; }, get res() { return res; }, get last() { return last; }, get map() { return map; } };
+    window.quake = { db, audio, settings, sql: (q, p) => db.query(q, p).then((r) => r.rows), loadProgs: () => loadProgs(db, pak), get jit() { return jit; }, get menu() { return menu; }, con, get binds() { return binds; }, get renderer() { return renderer; }, get res() { return res; }, get last() { return last; }, get map() { return map; }, get demo() { return demo; }, get demoPlayer() { return demoPlayer; }, get recording() { return recording; } };
     // which game data the site serves: the shareware pak, the registered pak1.pak beside it, LibreQuake
     // (public/pak/lq1/, `npm run fetch-pak -- --librequake`), or the shareware pak with LibreQuake's
     // pak1.pak, which gives the registered monsters free models
@@ -1072,6 +1095,9 @@ function consoleCommands() {
     map: { help: '<map>: a new game on that map', run: async ([m]) => { if (!m) return `map is ${map?.name}`; if (!pak.has(`maps/${m}.bsp`)) return `map ${m} not found`; await startMap(m, true); } },
     changelevel: { help: '<map>: go on to that map, keeping what you carry', run: async ([m]) => { need(); if (!pak?.has(`maps/${m}.bsp`)) return `map ${m} not found`; await startMap(m, false); } },
     restart: { help: 'this map again, from the start', run: async () => { need(); await startMap(map.name, true); } },
+    record: { help: 'record a demo from this moment (on through level changes)', run: async () => { need(); if (recording) return 'already recording'; if (demoPlayer) return 'a demo is playing'; await startRecording(); } },
+    stop: { help: 'stop recording the demo', run: async () => { if (!recording) return 'not recording a demo'; await serial(() => stopRecording()); } },
+    playdemo: { help: 'play the last demo recorded or opened', run: async () => { need(); if (!demo) return 'no demo'; await playDemo(); } },
     skill: { help: '<0..3>: the skill of the next map', run: value('skill', (v) => { settings.skill = Math.max(0, Math.min(3, Math.round(v))); $('skill').value = String(settings.skill); saveSettings(); }) },
     god: { help: 'take no damage', run: () => host('god') },
     notarget: { help: 'monsters do not see you', run: () => host('notarget') },

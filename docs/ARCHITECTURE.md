@@ -243,9 +243,13 @@ A game's whole state is rows: `game`, `player`, `ents`, `lightstyles`, and in Qu
   demo can start at any moment, as Quake's `record` does (the save holds `rng`, so the random choices
   go on as they would have; `exportDemo` adds the save to the demo, 55 KB in the PSQL game and 215 KB
   in QuakeC mode for E1M1, and `importDemo` puts it back into slot 13); `quake_tic` and `qc_tic` first call `demo_note`, which then
-  appends their nine arguments to `demo_tics`; `demo_stop`, or the next `init_map`, ends it.
+  appends their nine arguments to `demo_tics`; `demo_stop`, or the next `init_map`, ends it. A level change
+  (changelevel, the player carried) does not end the page's recording: it keeps the level's demo, records the next
+  level from its spawn as a demo of its own, and `joinDemo` makes one demo of them, the later levels under `levels`
+  (`{ map, skill, seed, tics }`: what the player carries in is decided by the calls before, so nothing else is needed).
 - **Playback** is the page's: `loadMap` with the demo's seed (and `qc_begin_map` for a QuakeC demo),
-  or for a demo recorded mid-level the map and `load_game(13)` (after `qc_enter`), then `DemoPlayer.take(tics)` gives the loop the recorded calls that fill the frame's tics, in place
+  or for a demo recorded mid-level the map and `load_game(13)` (after `qc_enter`), then `DemoPlayer.take(tics)` gives the loop the recorded calls that fill the frame's tics (when a level's run out and
+  another follows, `advance()` and the next map loaded as a level change with its seed), in place
   of the keyboard and mouse. The page's **Demo** buttons record (from this moment), stop, play, and save the demo as `<map>.dem.json`; the file picker plays one. The last demo is
   kept in IndexedDB beside the saves. `exportDemo`/`importDemo` write the doubles exactly, as the saves
   do.

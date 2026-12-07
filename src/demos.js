@@ -2,8 +2,8 @@
 //
 // exportDemo reads the demo row and its tics into a plain object (the page keeps it in IndexedDB beside
 // the saves and offers it as a file); importDemo writes such an object back; DemoPlayer hands the
-// recorded arguments to the loop one quake_tic call at a time. Shared by the page and
-// scripts/demo-test.mjs.
+// recorded arguments to the loop one quake_tic call at a time; joinDemo makes one demo of the levels a
+// recording went through. Shared by the page and scripts/demo-test.mjs.
 
 import { lit, execInserts, exportSave, importSave } from './saves.js';
 
@@ -32,16 +32,31 @@ export async function importDemo(db, demo) {
   if (demo.save) await importSave(db, demo.save, 13);        // load_game(13) puts it back once the map is loaded
 }
 
-/** The recorded calls in order: next() gives a call's nine arguments, or null at the end. */
+/**
+ * A demo that went on through level changes: the first level's demo with the later ones under `levels`
+ * ({ map, skill, seed, tics } each: a level changed to starts from its spawn with what the player carried,
+ * which the calls before it decide, so its seed and calls are all it needs).
+ */
+export function joinDemo(parts) {
+  const [first, ...rest] = parts.filter(Boolean);
+  if (!first) return null;
+  return rest.length ? { ...first, levels: rest.map(({ map, skill, seed, tics }) => ({ map, skill, seed, tics })) } : first;
+}
+
+/** The recorded calls in order, level by level: next() gives a call's nine arguments, or null at the end of the
+ *  level's; advance() goes on to the next level's (its { map, skill, seed, tics }). */
 export class DemoPlayer {
-  constructor(demo) { this.demo = demo; this.n = 0; }
-  get done() { return this.n >= this.demo.tics.length; }
-  next() { return this.done ? null : this.demo.tics[this.n++]; }
+  constructor(demo) { this.demo = demo; this.levels = [demo, ...(demo.levels ?? [])]; this.level = 0; this.n = 0; }
+  get tics() { return this.levels[this.level].tics; }
+  get done() { return this.n >= this.tics.length; }
+  get hasNext() { return this.level + 1 < this.levels.length; }
+  advance() { this.level++; this.n = 0; return this.levels[this.level]; }
+  next() { return this.done ? null : this.tics[this.n++]; }
   /** the recorded calls that make up about `tics` tics of game time (at least one) */
   take(tics) {
     const out = [];
     let t = 0;
-    while (!this.done && (out.length === 0 || t + this.demo.tics[this.n][0] <= tics)) { const r = this.next(); out.push(r); t += r[0]; }
+    while (!this.done && (out.length === 0 || t + this.tics[this.n][0] <= tics)) { const r = this.next(); out.push(r); t += r[0]; }
     return out;
   }
 }
