@@ -269,8 +269,10 @@ BEGIN
     -- (player_light1 and 2 leave attack_finished 0.2 s on; the press itself, W_Attack, sets 0.1 after player_light1)
     IF (wl > 1) THEN                                                     -- discharge!
     BEGIN
-      -- (W_FireLightning: every cell at 35, the cells gone first; it returns before the punch and the beam's sound)
-      UPDATE player p SET p.attack_finished = :qt + IIF(:btn = 2, 0.2e0, 0.1e0), p.cells = 0, p.weapon_sound = 1 WHERE p.id = 1;
+      -- (W_FireLightning: every cell at 35, the cells gone first; it returns before the punch and the beam's sound. Its
+      -- W_SetCurrentAmmo comes before the blast: player_run puts the view weapon at rest, so the blast's pain plays,
+      -- player_pain returning early only while weaponframe is set)
+      UPDATE player p SET p.attack_finished = :qt + IIF(:btn = 2, 0.2e0, 0.1e0), p.cells = 0, p.weapon_sound = 1, p.weaponframe = 0 WHERE p.id = 1;
       EXECUTE PROCEDURE t_radius_damage(pe, pe, 35 * ce, NULL);
       EXIT;
     END

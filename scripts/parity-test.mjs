@@ -178,6 +178,14 @@ if (pool) {
   await check('drowning', [...rep(3, { pitch: 30 }), ...rep(300, { f: 0.2, run: 0 }), ...rep(3, { pitch: -30 }), ...rep(30, { jump: 1 })], (a) => a.HEALTH < 100 && maxBubbles > 0);
 }
 
+// ── the thunderbolt fired under water: the discharge (W_FireLightning: every cell gone, 35 a cell of blast from the
+// player, half of it to the player) ──
+if (pool) {
+  for (const g of [P, Q]) for (const [a1, a2] of [['h', '200'], ['8', ''], ['c', '5']]) await g.db.query('SELECT msg FROM host_cmd(?, ?, ?)', ['give', a1, a2]);
+  await place(pool.cx, pool.cy, pool.z - 20);
+  await check('the thunderbolt under water', [{ imp: 8 }, ...rep(5, {}), { fire: 1 }, ...rep(20, {}), ...rep(30, { jump: 1 })], (a) => a.CELLS === 0 && a.HEALTH < 200);
+}
+
 // ── into the slime: a bite going in, another the frame after (WaterMove clears dmgtime), then one a second ──
 const slime = await liquidSpot(-4, 0);
 assert(slime, 'slime to fall into');

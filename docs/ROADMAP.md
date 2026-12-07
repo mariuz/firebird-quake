@@ -631,7 +631,9 @@ to the same behaviour, with a test of its own:
     pack the move ends below); **a body** keeps the player's box (`PlayerDie` sets no size); **a trigger** waiting
     out its `wait` is checked against QuakeC's time, not the frame's end; **ammo picked up** changes weapon only when
     the one in hand was the best (`ammo_touch`), not from the axe. Of 42 armed seeds over E1M1 and E1M3 to E1M8
-    (1000 tics each), 37 hold to the end; the five that part do so on `ogre_smash12`. Not yet compared: the thunderbolt under water.
+    (1000 tics each), 37 hold to the end; the five that part do so on `ogre_smash12`. The thunderbolt under water is compared too (the parity test fires it once in E1M1's pool, five cells):
+    `W_FireLightning`'s `W_SetCurrentAmmo` puts the view weapon at rest before the blast, so its pain plays (`player_pain`
+    returns early only while `weaponframe` is set), with `PainSound`'s random draw; the PSQL game had left frame 1.
   - **God mode** (`GOD=1` in the sweeps, `g` in `WALKS`: `host_cmd('god')` in both games), armed, 2000 tics: the
     player lives through the whole level, so the walks reach its far end. It found: the **thunderbolt** sets
     `attack_finished` in its think, and its **discharge** in water takes every cell (`35 * cells` of damage, then 0),
