@@ -58,14 +58,17 @@ jobs:
               npm run test:skill
               npm run test:infight
               npm run test:parity
-          # the QuakeC VM: the real progs.dat, compiled to PSQL, on the engine's physics, the page's mode
+          # the QuakeC VM: the real progs.dat, compiled to PSQL, on the engine's physics, the page's mode;
+          # level parity's random plays (its longest part, about 7 minutes)
           - group: QuakeC
             run: |
               npm run test:qcjit
               npm run test:qcvm
               npm run test:qcplay
               npm run test:qctic
-          # LibreQuake: its smoke test, levels, boss trap and progs.dat; deathmatch bots; BSP2 maps; mods
+              MAPS= FIGHTS= INFIGHTS= npm run test:levelparity
+          # LibreQuake: its smoke test, levels, boss trap and progs.dat; deathmatch bots; BSP2 maps; mods;
+          # level parity's monster fights
           - group: LibreQuake, mods and deathmatch
             run: |
               PAK=public/pak/lq1/pak0.pak PAK1=public/pak/lq1/pak1.pak node scripts/sql-smoke.mjs start
@@ -75,6 +78,7 @@ jobs:
               npm run test:nav
               npm run test:bsp2
               npm run test:mod
+              MAPS= FIGHTS= WALKS= npm run test:levelparity
           # the smoke test on E1M1; saves; slime and lava; the registered monsters; the shambler and the
           # fireballs; see-through water; Chthon; Ziggurat Vertigo's low gravity
           - group: game rules
@@ -94,6 +98,7 @@ jobs:
               npm run test:levels
           # episode 1's set pieces: the drawbridge, the zombie pits, the underwater secret, the flooded moat,
           # the gold key; progs.dat's monsters on the engine; whole levels played by both games side by side
+          # and the player's fights in them (level parity's other parts run in the QuakeC and LibreQuake groups)
           - group: episode 1
             run: |
               npm run test:e1m2
@@ -102,7 +107,7 @@ jobs:
               npm run test:e1m5
               npm run test:e1m6
               npm run test:qcai
-              npm run test:levelparity
+              INFIGHTS= WALKS= npm run test:levelparity
     name: test (${{ matrix.group }})
     steps:
       - uses: actions/checkout@v4

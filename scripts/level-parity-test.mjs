@@ -51,7 +51,7 @@ if (!process.env.LEVEL) {
     const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url)], { env: { ...process.env, LEVEL: map, FIGHT: fight, WALK: walk, INFIGHT: infight }, stdio: 'inherit' });
     if (r.status !== 0) failed++;
   }
-  console.log(failed ? `${failed} level(s) parted` : `all ${MAPS.length} levels the same for ${TICS} tics, ${FIGHTS.length} fights for 400, ${INFIGHTS.length} monster fights for 400 and ${WALKS.length} random plays`);
+  console.log(failed ? `${failed} level(s) parted` : `all the same: ${MAPS.length} levels for ${TICS} tics, ${FIGHTS.length} fights for 400, ${INFIGHTS.length} monster fights for 400 and ${WALKS.length} random plays`);
   process.exit(failed ? 1 : 0);
 }
 
