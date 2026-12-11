@@ -51,10 +51,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # demos played back bit for bit; the skills; infighting; the two games given the same input
-          - group: demos and monsters
+          # the skills; infighting; the two games given the same input
+          - group: monsters and parity
             run: |
-              npm run test:demo
               npm run test:skill
               npm run test:infight
               npm run test:parity
@@ -79,12 +78,13 @@ jobs:
               npm run test:bsp2
               npm run test:mod
               MAPS= FIGHTS= WALKS= npm run test:levelparity
-          # the smoke test on E1M1; saves; slime and lava; the registered monsters; the shambler and the
+          # the smoke test on E1M1; saves and demos; slime and lava; the registered monsters; the shambler and the
           # fireballs; see-through water; Chthon; Ziggurat Vertigo's low gravity
           - group: game rules
             run: |
               npm test
               npm run test:save
+              npm run test:demo
               npm run test:hazard
               npm run test:registered
               npm run test:fire
