@@ -23,12 +23,61 @@ export async function exportSave(db, slot) {
     const cols = Object.keys(rows[0]).filter((c) => c !== 'SLOT');
     tables[t] = { cols, rows: rows.map((r) => cols.map((c) => plain(r[c]))) };
   }
-  return { version: SAVE_VERSION, slot, meta: Object.fromEntries(Object.entries(meta).map(([k, v]) => [k, plain(v)])), tables };
+  // the alias and sprite models by name: their ids follow the paks' list of files, so another data set (the
+  // registered pak1.pak beside pak0.pak, LibreQuake's monsters) numbers them otherwise (remapModels)
+  const models = Object.fromEntries((await db.query("SELECT id, name FROM models WHERE kind <> 'B'", [], { rowMode: 'array' })).rows);
+  return { version: SAVE_VERSION, slot, meta: Object.fromEntries(Object.entries(meta).map(([k, v]) => [k, plain(v)])), tables, models,
+    world: await worldOf(db, meta.WORLD_MODEL) };
+}
+
+// the map a save was made on, told from another of the same name (LibreQuake's start is not id's): its world
+// model's box and number of faces
+const worldOf = async (db, id) => {
+  const r = (await db.query('SELECT minx, miny, minz, maxx, maxy, maxz, num_faces FROM models WHERE id = ?', [id], { rowMode: 'array' })).rows[0];
+  return r ? r.map((v) => plain(v)).join(',') : null;
+};
+
+/**
+ * A save's model ids as this database numbers its alias and sprite models (by the names the save carries):
+ * the entities' models, and in QuakeC mode what progs.dat keeps of them in globals and fields named
+ * modelindex… (id's progs keep the player's and the eyes' models in modelindex_player and modelindex_eyes).
+ * Brush models are not in the list (load_game renumbers them from the world model). A save whose models are
+ * not all in this data set is refused.
+ */
+async function remapModels(db, save) {
+  if (!save.models) return save;
+  const here = new Map((await db.query("SELECT name, id FROM models WHERE kind <> 'B'", [], { rowMode: 'array' })).rows.map(([n, id]) => [n.trim(), id]));
+  const map = new Map();
+  for (const [id, name] of Object.entries(save.models)) {
+    const to = here.get(String(name).trim());
+    if (to === undefined) throw new Error(`a save made with other game data (${String(name).trim()} is not in this one)`);
+    if (to !== Number(id)) map.set(Number(id), to);
+  }
+  if (!map.size) return save;
+  const tables = { ...save.tables };
+  const remapCol = (t, col, keep = () => true) => {
+    if (!tables[t]) return;
+    const { cols, rows } = tables[t], i = cols.indexOf(col);
+    tables[t] = { cols, rows: rows.map((r) => (keep(r, cols) && map.has(r[i]) ? r.map((v, k) => (k === i ? map.get(v) : v)) : r)) };
+  };
+  remapCol('ents', 'MODEL_ID');
+  if (tables.qc_globals || tables.qc_fields) {
+    const defs = (await db.query("SELECT kind, ofs FROM qc_defs WHERE name STARTING WITH 'modelindex' AND type_ = 2", [], { rowMode: 'array' })).rows;
+    const g = new Set(defs.filter(([k]) => k === 0).map(([, o]) => o)), f = new Set(defs.filter(([k]) => k === 1).map(([, o]) => o));
+    remapCol('qc_globals', 'V', (r, cols) => g.has(r[cols.indexOf('OFS')]));
+    remapCol('qc_fields', 'V', (r, cols) => f.has(r[cols.indexOf('OFS')]));
+  }
+  return { ...save, tables };
 }
 
 /** An exported save back into the saves and sv_ tables under `slot` (its own slot by default). */
 export async function importSave(db, save, slot = save.slot) {
   if (!save || save.version !== SAVE_VERSION) throw new Error('not a save of this version of Firebird Quake');
+  save = await remapModels(db, save);
+  // the save's map loaded already (the page loads it, then the save): the same map, not another of its name
+  const g = (await db.query('SELECT map_name, world_model FROM game WHERE id = 1', [], { rowMode: 'array' })).rows[0];
+  if (save.world && g && String(g[0]).trim().toLowerCase() === String(save.meta.MAP_NAME).trim().toLowerCase() && (await worldOf(db, g[1])) !== save.world)
+    throw new Error(`a save made on another map called ${String(save.meta.MAP_NAME).trim()}`);
   await db.exec(`EXECUTE PROCEDURE delete_save(${Number(slot)})`);
   const m = save.meta;
   const inserts = [`INSERT INTO saves (slot, map_name, comment, qc_mode, skill, time_, world_model, ent_seq) VALUES (${Number(slot)}, ${lit(m.MAP_NAME)}, ${lit(m.COMMENT)}, ${lit(m.QC_MODE)}, ${lit(m.SKILL)}, ${lit(m.TIME_)}, ${lit(m.WORLD_MODEL)}, ${lit(m.ENT_SEQ)});`];
@@ -55,7 +104,8 @@ export function readSaveFile(text, data) {
   try { save = JSON.parse(text); } catch { throw new Error('not a save file'); }
   if (!save || typeof save !== 'object' || !save.meta || !save.tables) throw new Error('not a save file');
   if (save.version !== SAVE_VERSION) throw new Error('a save of another version of Firebird Quake');
-  if (save.data && save.data !== data) throw new Error(`a save made with other game data (${save.data})`);
+  // a save that names its models loads on any data set that has them (importSave checks); an older one only on its own
+  if (save.data && save.data !== data && !save.models) throw new Error(`a save made with other game data (${save.data})`);
   delete save.data;
   return save;
 }

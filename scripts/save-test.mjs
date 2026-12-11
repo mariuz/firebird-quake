@@ -1,7 +1,8 @@
 // save-test.mjs – save games (sql/save.sql, src/saves.js): E1M1 saved in the middle of play and loaded
 // back, in the same session and the way the page does it after a reload (the slot exported, the map
 // loaded again with other brush model ids, the slot imported, load_game); the same in QuakeC mode with
-// progs.dat's globals, fields and run-time strings; and Host_Savegame_f's refusals.
+// progs.dat's globals, fields and run-time strings; Host_Savegame_f's refusals; and both loaded on other game
+// data (pak0.pak with LibreQuake's pak1.pak, which numbers the models otherwise), a save on another map of its name refused.
 //
 //   node scripts/save-test.mjs
 
@@ -9,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FirebirdBrowser, DirectTransport } from 'firebird-wasm/browser';
-import { Pak } from '../src/pak.js';
+import { Pak, PakSet } from '../src/pak.js';
 import { createSchema, loadProgs, loadResources, loadMap, SQL_FILES } from '../src/loader.js';
 import { exportSave, importSave, saveFile, readSaveFile } from '../src/saves.js';
 
@@ -79,8 +80,9 @@ const file = saveFile(await exportSave(db, 0), 'quake');
 const exported = file.text;
 assert(file.name === 'e1m1-s0.sav.json' && JSON.parse(file.text).data === 'quake', `the save file is ${file.name}, marked with its game data`);
 const refuses = (text, data) => { try { readSaveFile(text, data); return null; } catch (e) { return e.message; } };
-assert(/other game data/.test(refuses(file.text, 'lq1')) && /not a save/.test(refuses('{"x":1}', 'quake')) && /not a save/.test(refuses('PK', 'quake')),
-  'a save file of other game data, or not a save at all, is refused with the reason');
+const oldFile = JSON.stringify({ ...JSON.parse(file.text), models: undefined, world: undefined });
+assert(refuses(file.text, 'lq1') === null && /other game data/.test(refuses(oldFile, 'lq1')) && /not a save/.test(refuses('{"x":1}', 'quake')) && /not a save/.test(refuses('PK', 'quake')),
+  'a save file names its models, so other game data may load it (an older file without them is refused), and what is not a save is refused with the reason');
 const worldBefore = (await q1('SELECT world_model w FROM game')).W;
 await db.exec('EXECUTE PROCEDURE delete_save(0)');
 assert(!(await q1('SELECT COUNT(*) n FROM sv_ents WHERE slot = 0')).N, `delete_save empties the slot (the export is ${(exported.length / 1024).toFixed(0)} KB of JSON)`);
@@ -143,6 +145,61 @@ await db.exec('EXECUTE PROCEDURE load_game(0)');
 assert((await snapshot()) === saved && (await q1('SELECT qc_mode m FROM game')).M === 0, 'the PSQL save loads back over QuakeC mode, in the PSQL game');
 assert(await refused('EXECUTE PROCEDURE load_game(6)', 'QuakeC mode'), 'and a QuakeC save needs QuakeC mode');
 
-await db.close();
+// ── other game data ────────────────────────────────────────────────────────
+// the shareware pak with LibreQuake's pak1.pak (the page's "shareware + LibreQuake monsters"): its models sort in
+// among id's, so the same model has another id; the saves load by the models' names
+const lqDir = path.join(root, 'public/pak/lq1');
+if (fs.existsSync(path.join(lqDir, 'pak1.pak'))) {
+  await loadMap(db, pak, res, 'start', { skill: 1, seed: 1 });
+  for (let i = 0; i < 5; i++) await tic(1);
+  await db.exec('EXECUTE PROCEDURE save_game(3)');
+  const startSave = await exportSave(db, 3);
+  await db.close();
+  const B = new FirebirdBrowser('memory://other', { transport: new DirectTransport() });
+  await createSchema(B, sql);
+  const lq1 = new Pak(fs.readFileSync(path.join(lqDir, 'pak1.pak')).buffer);
+  const mixed = new PakSet([pak, lq1]);
+  const resB = await loadResources(B, mixed);
+  const idOf = async (d, n) => (await d.query('SELECT id FROM models WHERE name = ?', [n])).rows[0]?.ID;
+  const oldPlayer = Number(Object.entries(JSON.parse(exported).models).find(([, n]) => n.trim() === 'progs/player.mdl')[0]);
+  const newPlayer = await idOf(B, 'progs/player.mdl');
+  assert(newPlayer !== oldPlayer, `with LibreQuake's pak1.pak the player's model is ${newPlayer}, ${oldPlayer} in the shareware pak`);
+  const snapB = async () => JSON.stringify({
+    ents: (await B.query(`SELECT e.id, e.classname, e.x, e.y, e.z, e.vx, e.vy, e.vz, e.yaw, e.health, e.st, e.frame, e.think, e.nextthink, e.solid,
+                         e.mv_state, e.enemy_id, e.leaf, m.name model FROM ents e LEFT JOIN models m ON m.id = e.model_id ORDER BY e.id`)).rows,
+    player: (await B.query('SELECT * FROM player')).rows,
+    game: (await B.query('SELECT tic, time_, map_name, skill, total_monsters, killed, total_secrets, found_secrets, serverflags, qc_mode FROM game')).rows,
+    styles: (await B.query('SELECT * FROM lightstyles ORDER BY style')).rows,
+  });
+  await loadMap(B, mixed, resB, 'e1m1', { skill: 1, seed: 1 });
+  await importSave(B, readSaveFile(exported, 'shareware+lq1'), 0);
+  await B.exec('EXECUTE PROCEDURE load_game(0)');
+  assert((await snapB()) === saved, 'the shareware save loads there: every entity with its model by name, the client, the totals');
+  for (let i = 0; i < 10; i++) r = (await B.query('SELECT * FROM quake_tic(1, 1, 0, 0, 0, 0, 0, 1, 0)')).rows[0];
+  assert(r.HEALTH > 0 && Math.hypot(r.PX - savedPos.x, r.PY - savedPos.y) > 30, 'and plays on');
+  // QuakeC mode: progs.dat keeps the player's model in modelindex_player, renumbered too
+  await loadMap(B, mixed, resB, 'e1m1', { skill: 1, seed: 1 });
+  await loadProgs(B, mixed);
+  await B.exec('EXECUTE PROCEDURE qc_enter');
+  await importSave(B, JSON.parse(qcExported), 6);
+  await B.exec('EXECUTE PROCEDURE load_game(6)');
+  const mp = (await B.query("SELECT v FROM qc_globals WHERE ofs = qc_gdef('modelindex_player')")).rows[0]?.V;
+  assert((await snapB()) === qcEnts && mp === newPlayer, `the QuakeC save loads there too, its entities the saved ones and modelindex_player ${mp}`);
+  for (let i = 0; i < 20; i++) r = (await B.query('SELECT * FROM qc_tic(1, 1, 0, 0, 0, 0, 0, 1, 0)')).rows[0];
+  const pm = (await B.query('SELECT m.name n FROM ents e JOIN models m ON m.id = e.model_id WHERE e.id = 1')).rows[0]?.N?.trim();
+  assert(r.HEALTH > 0 && pm === 'progs/player.mdl', `and progs.dat plays on, the player drawn with ${pm}`);
+  // LibreQuake's own data: its start map is not id's, so id's start save is refused on it
+  await B.exec('EXECUTE PROCEDURE qc_leave');
+  const lq = new PakSet([new Pak(fs.readFileSync(path.join(lqDir, 'pak0.pak')).buffer), lq1]);
+  const resL = await loadResources(B, lq);
+  await loadMap(B, lq, resL, 'start', { skill: 1 });
+  let why = null;
+  try { await importSave(B, startSave, 3); } catch (e) { why = e.message; }
+  assert(/another map called start/.test(why ?? ''), `id's start save is refused on LibreQuake's start (${why})`);
+  await B.close();
+} else {
+  console.log('(no public/pak/lq1/pak1.pak: npm run fetch-librequake for the checks on other game data)');
+  await db.close();
+}
 console.log(failed ? `${failed} failure(s)` : 'all save game checks passed');
 process.exit(failed ? 1 : 0);

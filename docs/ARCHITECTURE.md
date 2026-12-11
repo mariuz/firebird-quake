@@ -196,8 +196,14 @@ A game's whole state is rows: `game`, `player`, `ents`, `lightstyles`, and in Qu
   back with `GEN_ID`; the moment's leftovers go (`sound_events`, `fx_events`, `vis_faces` with
   `viewcfg.vis_leaf`, the VM's local stack, `checkclient`'s caches). A PSQL save leaves QuakeC mode.
 - **The browser's copy**: the database is in memory, so `exportSave` (`src/saves.js`) reads a slot's
-  rows into an object (`{ version, slot, meta, tables: { ents: { cols, rows } … } }`), and the page stores it
-  in IndexedDB under `<data set>/<slot>`, since model ids depend on the paks. `importSave` writes it
+  rows into an object (`{ version, slot, meta, tables: { ents: { cols, rows } … }, models, world }`), and the page
+  stores it in IndexedDB under `<data set>/<slot>`. The alias and sprite models' ids follow the paks' sorted
+  list of files, so another data set numbers them otherwise (pak0.pak with LibreQuake's pak1.pak: the player's
+  model is 54 there, 40 in the shareware pak): `models` carries every such model's name by its id, and
+  `importSave` maps the entities' `model_id` to this database's ids by name, and in QuakeC mode the globals and
+  fields named `modelindex…` (id's progs keep the player's and the eyes' models in `modelindex_player` and
+  `modelindex_eyes`); a save whose models this data set lacks is refused. `world` (the world model's box and face
+  count) tells the save's map from another of its name (LibreQuake's `start` is not id's), refused too. `importSave` writes it
   back into the `sv_` tables with `EXECUTE BLOCK`s of literal `INSERT`s (150 rows a block: a block may
   hold 255 table contexts). Firebird's text-to-double conversion is not correctly rounded (about one
   value in ten comes back a unit in the last place off, as a literal or as a text-bound parameter), so a
