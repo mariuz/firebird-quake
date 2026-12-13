@@ -9,31 +9,42 @@
 //   PROCS=x FUNCS= N=400 npm run profile              no wrappers: the frame's mean and median
 //   BOTS=7 npm run profile
 //   MODE=psql npm run profile                        the PSQL game's E1M1 instead (its monsters' thinks)
+//   MOD=fbxc npm run profile                         FrikBot X (public/pak/mods/fbxc.zip): its own two bots (impulse
+//                                                    100), which run the whole client physics in QuakeC
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FirebirdBrowser, DirectTransport } from 'firebird-wasm/browser';
-import { Pak } from '../src/pak.js';
+import { Pak, PakSet } from '../src/pak.js';
+import { modFromZip } from '../src/zip.js';
 import { createSchema, loadProgs, loadResources, loadMap, SQL_FILES } from '../src/loader.js';
 import { QcJit } from '../src/qcjit.js';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sql = Object.fromEntries(SQL_FILES.map((n) => [n, fs.readFileSync(path.join(root, `sql/${n}.sql`), 'utf8').replace(/\r\n/g, '\n')]));
 const all = SQL_FILES.map((n) => sql[n]).join('\n');
-const pak = new Pak(fs.readFileSync(path.join(root, 'public/pak/pak0.pak')).buffer);
+const id1 = new Pak(fs.readFileSync(path.join(root, 'public/pak/pak0.pak')).buffer);
+const MOD = process.env.MOD;
+const pak = MOD ? new PakSet([id1, ...(await modFromZip(fs.readFileSync(path.join(root, `public/pak/mods/${MOD}.zip`)).buffer, `${MOD}.zip`)).paks]) : id1;
 const db = new FirebirdBrowser(`memory://prof${Math.random()}`, { transport: new DirectTransport() });
 await createSchema(db, sql);
 const res = await loadResources(db, pak);
 const psql = process.env.MODE === 'psql';         // the PSQL game's single player E1M1 instead
+let jit = null;
 await loadMap(db, pak, res, 'e1m1', { skill: 1, seed: 1 });
 if (!psql) {
-  const jit = new QcJit(db, await loadProgs(db, pak)); await jit.init(); await jit.compileAll();
+  jit = new QcJit(db, await loadProgs(db, pak)); await jit.init();
+  if (!MOD) await jit.compileAll();          // (a mod's: only what gets hot, as on the page; all of FrikBot's takes too long)
   await loadMap(db, pak, res, 'e1m1', { skill: 1, seed: 11 });
-  await db.exec(`EXECUTE PROCEDURE qc_setup_server(1, 0, ${process.env.BOTS ?? 3}, 0, 0)`);
+  await db.exec(`EXECUTE PROCEDURE qc_setup_server(1, 0, ${MOD ? 0 : process.env.BOTS ?? 3}, 0, 0)`);
+  if (MOD) await db.exec('EXECUTE PROCEDURE qc_set_maxclients(4)');
   await db.exec('EXECUTE PROCEDURE qc_begin_map(1, 0)');
+  // the mod's own bots: FrikBot's impulse 100 connects one into a spare client slot
+  if (MOD) for (let i = 0; i < 7; i++) await db.query(`SELECT * FROM qc_tic(1, 0, 0, 0, 0, 0, 0, 1, ${i >= 5 ? 100 : 0})`);
 }
 const tic = psql ? (i) => db.query('SELECT * FROM quake_tic(1, 0, 0, 0, 0, 0, 0, 1, 0)')
   : (i) => db.query(`SELECT * FROM qc_tic(1, ${i % 60 < 40 ? 1 : 0}, 0, ${i % 40 < 10 ? 9 : 0}, 0, 0, 0, 1, 0)`);
-for (let i = 0; i < 100; i++) await tic(i);
+for (let i = 0; i < 100; i++) { await tic(i); if (MOD && i % 20 === 19) await jit.compileHot({ min: 3, max: 30 }); }
+if (MOD) console.log(`${jit.compiled.size} functions compiled`);
 
 const PROCS = (process.env.PROCS ?? (psql ? 'run_physics,run_pushers,player_think,monster_think,move_step,move_to_goal,walk_move,fly_move,trace_move,link_ent,check_water,set_anim,snd' : 'qc_server_frame,qc_client_think,qc_physics_client,qc_bot_think,nav_mark,walk_move,fly_move,trace_move,link_ent,check_water,qc_touch_triggers,qc_run_think,qc_physics_ent,qc_physics_step,qc_toss,qc_physics_pusher,qc_inv0,qc_inv1,qc_inv2,qc_inv3')).split(',');
 const FUNCS = (process.env.FUNCS ?? (psql ? 'point_contents,find_target,visible,check_bottom,test_position,ent_range,rnd' : 'point_contents,bot_sees,nav_clear,test_position,nav_near')).split(',').filter(Boolean);
