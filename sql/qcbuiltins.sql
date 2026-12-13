@@ -155,7 +155,7 @@ DECLARE vm_fwd INTEGER; DECLARE frac DOUBLE PRECISION; DECLARE ex DOUBLE PRECISI
 DECLARE ey DOUBLE PRECISION; DECLARE ez DOUBLE PRECISION; DECLARE nx DOUBLE PRECISION;
 DECLARE ny DOUBLE PRECISION; DECLARE nz DOUBLE PRECISION; DECLARE hit INTEGER; DECLARE alls SMALLINT;
 DECLARE starts SMALLINT; DECLARE inw SMALLINT; DECLARE ino SMALLINT; DECLARE head INTEGER; DECLARE wm INTEGER; DECLARE mid INTEGER;
-DECLARE cur DOUBLE PRECISION; DECLARE ideal DOUBLE PRECISION; DECLARE mv DOUBLE PRECISION;
+DECLARE dist DOUBLE PRECISION; DECLARE cur DOUBLE PRECISION; DECLARE ideal DOUBLE PRECISION; DECLARE mv DOUBLE PRECISION;
 DECLARE gself INTEGER; DECLARE ok SMALLINT; DECLARE pv d_pvs; DECLARE bx DOUBLE PRECISION;
 DECLARE by_ DOUBLE PRECISION; DECLARE bz DOUBLE PRECISION; DECLARE best DOUBLE PRECISION;
 DECLARE bent INTEGER; DECLARE th INTEGER; DECLARE cc INTEGER; DECLARE mcl INTEGER; DECLARE kk INTEGER;
@@ -179,12 +179,14 @@ BEGIN
     END
     SELECT v.g_trace_allsolid, v.g_trace_startsolid, v.g_trace_fraction, v.g_trace_endpos, v.g_trace_plane_normal, v.g_trace_plane_dist, v.g_trace_ent, v.g_trace_inopen, v.g_trace_inwater
       FROM qc_vm v WHERE v.id = 1 INTO a, b, c, x, y, z, e, i, sp;
-    EXECUTE PROCEDURE qc_sg(CAST(a AS INTEGER), alls); EXECUTE PROCEDURE qc_sg(CAST(b AS INTEGER), starts); EXECUTE PROCEDURE qc_sg(CAST(c AS INTEGER), frac);
-    EXECUTE PROCEDURE qc_sg(CAST(x AS INTEGER), ex); EXECUTE PROCEDURE qc_sg(CAST(x AS INTEGER) + 1, ey); EXECUTE PROCEDURE qc_sg(CAST(x AS INTEGER) + 2, ez);
-    EXECUTE PROCEDURE qc_sg(CAST(y AS INTEGER), nx); EXECUTE PROCEDURE qc_sg(CAST(y AS INTEGER) + 1, ny); EXECUTE PROCEDURE qc_sg(CAST(y AS INTEGER) + 2, nz);
-    EXECUTE PROCEDURE qc_sg(CAST(z AS INTEGER), nx * ex + ny * ey + nz * ez);
-    -- trace_inopen: the line went through open air (visible() refuses a line through air and water both)
-    EXECUTE PROCEDURE qc_sg(e, hit); EXECUTE PROCEDURE qc_sg(i, ino); EXECUTE PROCEDURE qc_sg(CAST(sp AS INTEGER), inw);
+    -- the trace_ globals in one UPDATE (every global has its row: the image is loaded whole); trace_inopen: the line
+    -- went through open air (visible() refuses a line through air and water both)
+    dist = nx * ex + ny * ey + nz * ez;
+    UPDATE qc_globals g SET g.v = DECODE(g.ofs, :a, :alls, :b, :starts, :c, :frac, :x, :ex, :x + 1, :ey, :x + 2, :ez,
+        :y, :nx, :y + 1, :ny, :y + 2, :nz, :z, :dist, :e, :hit, :i, :ino, :sp, :inw)
+      WHERE g.ofs IN (:a, :b, :c, :x, :x + 1, :x + 2, :y, :y + 1, :y + 2, :z, :e, :i, :sp)
+        AND g.v IS DISTINCT FROM DECODE(g.ofs, :a, :alls, :b, :starts, :c, :frac, :x, :ex, :x + 1, :ey, :x + 2, :ez,
+        :y, :nx, :y + 1, :ny, :y + 2, :nz, :z, :dist, :e, :hit, :i, :ino, :sp, :inw);
   END
   ELSE IF (n = 17) THEN                             -- checkclient(): the client, if the caller's eye is in the PVS of the client's eye
   BEGIN
@@ -291,13 +293,24 @@ DECLARE vm_ma INTEGER; DECLARE vm_sz INTEGER; DECLARE vm_amin INTEGER; DECLARE v
 DECLARE vm_chain INTEGER; DECLARE frac DOUBLE PRECISION; DECLARE ex DOUBLE PRECISION;
 DECLARE ey DOUBLE PRECISION; DECLARE ez DOUBLE PRECISION; DECLARE nx DOUBLE PRECISION;
 DECLARE ny DOUBLE PRECISION; DECLARE nz DOUBLE PRECISION; DECLARE hit INTEGER; DECLARE alls SMALLINT;
-DECLARE mid INTEGER;
+DECLARE mid INTEGER; DECLARE k INTEGER;
 BEGIN
   SELECT v.f_origin, v.f_mins, v.f_maxs, v.f_size, v.f_absmin, v.f_absmax, v.f_chain
     FROM qc_vm v WHERE v.id = 1 INTO vm_fo, vm_mi, vm_ma, vm_sz, vm_amin, vm_amax, vm_chain;
   IF (n = 2) THEN                              -- setorigin(e, org)
   BEGIN
     e = CAST(qc_g(4) AS INTEGER);
+    -- QuakeC mode: the origin is ents' x, y, z and the absolute box is computed from it (qc_engine_fields 1..3,
+    -- 31..36), so one UPDATE is all of it
+    IF (e > 0 AND EXISTS (SELECT 1 FROM qc_engine_fields m WHERE m.ofs = :vm_fo AND m.col = 1)
+        AND EXISTS (SELECT 1 FROM qc_engine_fields m WHERE m.ofs = :vm_amin AND m.col = 31)
+        AND EXISTS (SELECT 1 FROM qc_engine_fields m WHERE m.ofs = :vm_amax AND m.col = 34)) THEN
+    BEGIN
+      x = qc_g(7); y = qc_g(8); z = qc_g(9);
+      UPDATE ents d SET d.x = :x, d.y = :y, d.z = :z WHERE d.id = :e AND (d.x IS DISTINCT FROM :x OR d.y IS DISTINCT FROM :y OR d.z IS DISTINCT FROM :z);
+      IF (qc_on() = 1) THEN EXECUTE PROCEDURE link_ent(e);
+      EXIT;
+    END
     EXECUTE PROCEDURE qc_sf(e, vm_fo, qc_g(7)); EXECUTE PROCEDURE qc_sf(e, vm_fo + 1, qc_g(8)); EXECUTE PROCEDURE qc_sf(e, vm_fo + 2, qc_g(9));
     EXECUTE PROCEDURE qc_sf(e, vm_amin, qc_g(7) + qc_f(e, vm_mi)); EXECUTE PROCEDURE qc_sf(e, vm_amin + 1, qc_g(8) + qc_f(e, vm_mi + 1)); EXECUTE PROCEDURE qc_sf(e, vm_amin + 2, qc_g(9) + qc_f(e, vm_mi + 2));
     EXECUTE PROCEDURE qc_sf(e, vm_amax, qc_g(7) + qc_f(e, vm_ma)); EXECUTE PROCEDURE qc_sf(e, vm_amax + 1, qc_g(8) + qc_f(e, vm_ma + 1)); EXECUTE PROCEDURE qc_sf(e, vm_amax + 2, qc_g(9) + qc_f(e, vm_ma + 2));
@@ -337,10 +350,18 @@ BEGIN
   ELSE IF (n = 15) THEN EXECUTE PROCEDURE qc_free(CAST(qc_g(4) AS INTEGER));                           -- remove(e)
   ELSE IF (n = 18) THEN                             -- find(start, field, match)
   BEGIN
-    s = qc_str(CAST(qc_g(10) AS INTEGER)); i = CAST(qc_g(7) AS INTEGER); c = 0;
-    FOR SELECT d.id FROM qc_edicts d WHERE d.free = 0 AND d.id > CAST(qc_g(4) AS INTEGER) ORDER BY d.id INTO e DO
-      IF (qc_str(CAST(qc_f(e, i) AS INTEGER)) = s) THEN BEGIN c = e; LEAVE; END
-    EXECUTE PROCEDURE qc_sg(1, c);
+    s = qc_str(CAST(qc_g(10) AS INTEGER)); i = CAST(qc_g(7) AS INTEGER); c = 0; k = CAST(qc_g(4) AS INTEGER);
+    IF (s <> '' AND NOT EXISTS (SELECT 1 FROM qc_engine_fields m WHERE m.ofs = :i AND m.col <> 40)) THEN
+      -- a field of qc_fields and a string to match (the usual find): one query, the string read by a join when
+      -- the field holds a whole string's offset (an edict without the field reads '', which matches nothing here)
+      SELECT FIRST 1 d.id FROM qc_edicts d JOIN qc_fields f ON f.ent = d.id AND f.ofs = :i LEFT JOIN qc_strings q ON q.ofs = CAST(f.v AS INTEGER)
+       WHERE d.free = 0 AND d.id > :k AND f.v <> 0
+         AND ((q.ofs IS NOT NULL AND COALESCE(q.s, '') = :s) OR (q.ofs IS NULL AND qc_str(CAST(f.v AS INTEGER)) = :s))
+       ORDER BY d.id INTO c;
+    ELSE
+      FOR SELECT d.id FROM qc_edicts d WHERE d.free = 0 AND d.id > :k ORDER BY d.id INTO e DO
+        IF (qc_str(CAST(qc_f(e, i) AS INTEGER)) = s) THEN BEGIN c = e; LEAVE; END
+    EXECUTE PROCEDURE qc_sg(1, COALESCE(c, 0));
   END
   ELSE IF (n = 22) THEN                             -- findradius(org, rad): a chain through .chain
   BEGIN
