@@ -31,7 +31,13 @@ in order of what they would change.
   FrikBot X (public domain); the other two are fetched for the test only. Left: FrikBot's bots are slow,
   since each runs the whole client physics in QuakeC every frame: with two of them beside three of ours a
   tic is about 120 ms once its hot functions are compiled (33 ms without them, 24 under id's progs), so
-  the game runs at a third of real time; a mod that needs a builtin the VM lacks (DarkPlaces' or FTE's
+  the game runs at a third of real time. Measured alone (`MOD=fbxc npm run profile`: FrikBot's two bots and the
+  player, its QuakeC compiled as it gets hot): 64 ms a frame (55 median), where 50 is real time; of it the builtins
+  about a third, `traceline` most (22 a frame at about 570 µs, the trace itself 310), then `walkmove`, `setorigin`
+  and `find`, the rest the compiled QuakeC. `find` reads the string by a join in one query (2.3 → 1 ms: FrikBot asks
+  each frame for grenades, missiles and spikes, which are seldom there, so every edict is read), `setorigin` sets
+  the origin in one `UPDATE` (470 → 310 µs) and `traceline` writes its nine globals in one (the frame 70 → 64 ms,
+  three alternating rounds); a mod that needs a builtin the VM lacks (DarkPlaces' or FTE's
   extensions) stops at the first call.
 - ~~**A Quake console**~~ done (`src/console.js`, `src/binds.js`, `sql/host.sql`, `npm run test:console`;
   ARCHITECTURE section 11): `` ` `` brings Quake's console down over `gfx/conback.lmp`, with `map`,
