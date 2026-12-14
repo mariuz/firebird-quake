@@ -37,7 +37,9 @@ in order of what they would change.
   and `find`, the rest the compiled QuakeC. `find` reads the string by a join in one query (2.3 → 1 ms: FrikBot asks
   each frame for grenades, missiles and spikes, which are seldom there, so every edict is read), `setorigin` sets
   the origin in one `UPDATE` (470 → 310 µs) and `traceline` writes its nine globals in one (the frame 70 → 64 ms,
-  three alternating rounds); a mod that needs a builtin the VM lacks (DarkPlaces' or FTE's
+  three alternating rounds). `trace_move` now looks only at the entities the segment reaches before the world stops
+  it (one past that point can hit nothing nearer, one the start is inside is still in the box): a long line that
+  hits a wall early went from 430 to 300 µs, and seeded games of 700 random tics hash the same before and after); a mod that needs a builtin the VM lacks (DarkPlaces' or FTE's
   extensions) stops at the first call.
 - ~~**A Quake console**~~ done (`src/console.js`, `src/binds.js`, `sql/host.sql`, `npm run test:console`;
   ARCHITECTURE section 11): `` ` `` brings Quake's console down over `gfx/conback.lmp`, with `map`,

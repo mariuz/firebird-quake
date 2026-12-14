@@ -492,9 +492,10 @@ BEGIN
 
   SELECT e.owner_id, e.edict, IIF(e.linked_id < 0, -e.linked_id, NULL) FROM ents e WHERE e.id = :mover INTO mower, medict, moedict;
 
-  -- brush models (doors, plats, …) and box entities
-  bminx = MINVALUE(x1, x2) + mnx - 1; bminy = MINVALUE(y1, y2) + mny - 1; bminz = MINVALUE(z1, z2) + mnz - 1;
-  bmaxx = MAXVALUE(x1, x2) + mxx + 1; bmaxy = MAXVALUE(y1, y2) + mxy + 1; bmaxz = MAXVALUE(z1, z2) + mxz + 1;
+  -- brush models (doors, plats, …) and box entities, only those the segment reaches before the world stops it
+  -- (one past that point can hit no nearer, and one the start is inside lies in the box)
+  bminx = MINVALUE(x1, ex) + mnx - 1; bminy = MINVALUE(y1, ey) + mny - 1; bminz = MINVALUE(z1, ez) + mnz - 1;
+  bmaxx = MAXVALUE(x1, ex) + mxx + 1; bmaxy = MAXVALUE(y1, ey) + mxy + 1; bmaxz = MAXVALUE(z1, ez) + mxz + 1;
   IF (nomonsters = 2) THEN                         -- MOVE_MISSILE: monsters are hit by a box 15 each way
   BEGIN
     bminx = bminx - 15; bminy = bminy - 15; bminz = bminz - 15; bmaxx = bmaxx + 15; bmaxy = bmaxy + 15; bmaxz = bmaxz + 15;
